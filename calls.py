@@ -37,6 +37,13 @@ class Phrase(NamedTuple):
     text: str
 
 
+# эхо собеседника в микрофоне (звонок через динамики): фраза «Я», которая по
+# времени (± окно) совпадает с фразой собеседника и почти дословно её повторяет
+ECHO_WINDOW_SEC = 1.5
+ECHO_THRESHOLD = 0.6
+_WORD_RE = re.compile(r"\w+")
+
+
 def calls_dir() -> str:
     base = os.path.expanduser("~/Documents")
     return os.path.join(base, "JustVoiceType", CALLS_SUBDIR)
@@ -112,6 +119,48 @@ def to_phrases(ts: float, side: "Optional[str]", raw) -> "list[Phrase]":
             continue
         s = float(start)
         out.append(Phrase(ts + s, ts + max(s, float(end)), side, clean))
+    return out
+
+
+def _words(text: str) -> "list[str]":
+    return _WORD_RE.findall((text or "").lower())
+
+
+def echo_coverage(mic_text: str, system_text: str) -> float:
+    """Доля слов фразы микрофона, найденных (по порядку) в тексте собеседника.
+
+    Не симметричная похожесть: дорожки режутся на фразы по-разному, и эхо
+    бывает куском длинной фразы собеседника или захватывает две его фразы."""
+    mic_words = _words(mic_text)
+    if not mic_words:
+        return 0.0
+    sm = difflib.SequenceMatcher(None, mic_words, _words(system_text), autojunk=False)
+    matched = sum(block.size for block in sm.get_matching_blocks())
+    return matched / len(mic_words)
+
+
+def drop_echo(
+    phrases: "list[Phrase]",
+    window: float = ECHO_WINDOW_SEC,
+    threshold: float = ECHO_THRESHOLD,
+) -> "list[Phrase]":
+    """Выбросить из дорожки микрофона эхо собеседника.
+
+    Фраза «mic» удаляется, если фразы «system», пересекающиеся с ней по
+    времени (с запасом `window` секунд), покрывают не меньше `threshold`
+    её слов. Фразы собеседника и фразы без стороны не трогаются никогда."""
+    system = [p for p in phrases if p.side == "system"]
+    out = []
+    for p in phrases:
+        if p.side == "mic":
+            near = [
+                s.text
+                for s in system
+                if s.start - window <= p.end and s.end + window >= p.start
+            ]
+            if near and echo_coverage(p.text, " ".join(near)) >= threshold:
+                continue
+        out.append(p)
     return out
 
 

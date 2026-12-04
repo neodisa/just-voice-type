@@ -169,5 +169,49 @@ class TestPhraseFormatting(unittest.TestCase):
         self.assertEqual(got[0].end, 12.0)
 
 
+class TestDropEcho(unittest.TestCase):
+    P = calls.Phrase
+
+    def test_exact_echo_dropped(self):
+        sys_p = self.P(10.0, 12.0, "system", "Давай начнём с макетов.")
+        mic_p = self.P(10.2, 12.1, "mic", "давай начнём с макетов")
+        self.assertEqual(calls.drop_echo([sys_p, mic_p]), [sys_p])
+
+    def test_echo_inside_longer_system_phrase_dropped(self):
+        sys_p = self.P(10.0, 18.0, "system", "Привет. Давай начнём с макетов, потом обсудим сроки.")
+        mic_p = self.P(12.0, 14.0, "mic", "давай начнём с макетов")
+        self.assertEqual(calls.drop_echo([sys_p, mic_p]), [sys_p])
+
+    def test_echo_spanning_two_system_phrases_dropped(self):
+        a = self.P(10.0, 12.0, "system", "Давай начнём")
+        b = self.P(12.2, 14.0, "system", "с макетов сегодня")
+        mic_p = self.P(10.1, 14.0, "mic", "давай начнём с макетов сегодня")
+        self.assertEqual(calls.drop_echo([a, b, mic_p]), [a, b])
+
+    def test_own_speech_at_same_time_kept(self):
+        sys_p = self.P(10.0, 12.0, "system", "Давай начнём с макетов.")
+        mic_p = self.P(10.5, 12.0, "mic", "Подожди, я ещё не открыл файл")
+        self.assertEqual(calls.drop_echo([sys_p, mic_p]), [sys_p, mic_p])
+
+    def test_similar_phrase_outside_window_kept(self):
+        sys_p = self.P(10.0, 12.0, "system", "Давай начнём с макетов.")
+        mic_p = self.P(20.0, 22.0, "mic", "давай начнём с макетов")
+        self.assertEqual(calls.drop_echo([sys_p, mic_p]), [sys_p, mic_p])
+
+    def test_window_edge_counts_as_overlap(self):
+        sys_p = self.P(10.0, 12.0, "system", "Давай начнём с макетов.")
+        mic_p = self.P(13.5, 15.0, "mic", "давай начнём с макетов")
+        self.assertEqual(calls.drop_echo([sys_p, mic_p]), [sys_p])
+
+    def test_system_and_unlabeled_phrases_never_dropped(self):
+        sys_p = self.P(10.0, 12.0, "system", "да")
+        marker = self.P(10.0, 10.0, None, "да")
+        self.assertEqual(calls.drop_echo([sys_p, marker]), [sys_p, marker])
+
+    def test_coverage_ignores_case_and_punctuation(self):
+        self.assertEqual(calls.echo_coverage("Да, конечно!", "да конечно"), 1.0)
+        self.assertEqual(calls.echo_coverage("", "да"), 0.0)
+
+
 if __name__ == "__main__":
     unittest.main()
