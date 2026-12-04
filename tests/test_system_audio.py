@@ -363,5 +363,53 @@ class TestHelperPid(unittest.TestCase):
         self.assertIsNone(system_audio.CombinedCallCapture(system=object(), mic=None).helper_pid)
 
 
+class TestReanchorAfterRestart(unittest.TestCase):
+    """После перезапуска хелпера системная дорожка догоняет часы звонка."""
+
+    def _cap(self, clock):
+        new_src = _FakeSource([np.full(16000, 0.3, dtype=np.float32)])
+        cap = system_audio.CombinedCallCapture(
+            system=_FakeSource([np.full(16000, 0.3, dtype=np.float32)]),
+            mic=None,
+            system_factory=lambda: new_src,
+        )
+        cap._clock = clock
+        return cap
+
+    def test_system_side_jumps_to_wall_clock_after_restart(self):
+        now = {"t": 100.0}
+        cap = self._cap(lambda: now["t"])
+        cap.start()
+        first = cap.take_labeled_chunks(min_sec=0.5, target_sec=1.0, hard_max_sec=2.0)
+        self.assertEqual(first[0][1], 0.0)
+        now["t"] = 110.0  # хелпер лежал: ~9 с системного звука не пришло
+        self.assertTrue(cap.restart_stream())
+        after = cap.take_labeled_chunks(min_sec=0.5, target_sec=1.0, hard_max_sec=2.0)
+        self.assertEqual(after[0][1], 10.0)
+
+    def test_reanchor_never_moves_back(self):
+        now = {"t": 100.0}
+        cap = self._cap(lambda: now["t"])
+        cap.start()
+        cap.take_labeled_chunks(min_sec=0.5, target_sec=1.0, hard_max_sec=2.0)  # 1 с
+        now["t"] = 100.5
+        self.assertTrue(cap.restart_stream())
+        after = cap.take_labeled_chunks(min_sec=0.5, target_sec=1.0, hard_max_sec=2.0)
+        self.assertEqual(after[0][1], 1.0)
+
+    def test_failed_restart_keeps_timeline(self):
+        class _Broken(_FakeSource):
+            def start(self):
+                raise RuntimeError("no helper")
+
+        cap = system_audio.CombinedCallCapture(
+            system=_FakeSource([]), mic=None, system_factory=lambda: _Broken([])
+        )
+        cap._clock = lambda: 100.0
+        cap.start()
+        self.assertFalse(cap.restart_stream())
+        self.assertEqual(cap._consumed["system"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()

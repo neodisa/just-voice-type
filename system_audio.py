@@ -325,14 +325,19 @@ class CombinedCallCapture:
     take_chunk / stop / seconds_since_last_frame / is_recording / restart_stream.
     """
 
-    def __init__(self, system=None, mic=None) -> None:
-        self._system = system if system is not None else SystemAudioCapture()
+    def __init__(self, system=None, mic=None, system_factory=None) -> None:
+        # фабрика нужна restart_stream (и тестам)
+        self._system_factory = system_factory or SystemAudioCapture
+        self._system = system if system is not None else self._system_factory()
         self._mic = mic  # Recorder (или None → только система)
         self._carry = None
         self._clock = time.monotonic
         # сколько сэмплов 16к уже отдано с каждой дорожки — из этого получаем
         # метку времени реплики (позиция в звонке), без дрейфа настенных часов
         self._consumed = {"system": 0, "mic": 0}
+        # момент старта записи (monotonic) — по нему системная дорожка
+        # догоняет часы звонка после перезапуска хелпера
+        self._started_mono: "Optional[float]" = None
 
     @property
     def helper_pid(self) -> "Optional[int]":
@@ -394,6 +399,7 @@ class CombinedCallCapture:
         return out
 
     def start(self) -> None:
+        self._started_mono = self._clock()
         self._system.start()
         if self._mic is not None:
             self._mic.start()
@@ -467,14 +473,28 @@ class CombinedCallCapture:
         return True
 
     def restart_stream(self) -> bool:
-        """Восстановление: пере-спавним системный хелпер (хрупкую часть)."""
+        """Восстановление: пере-спавним системный хелпер (хрупкую часть).
+
+        Пока хелпер лежал, системная дорожка не писалась, и счётчик её сэмплов
+        отстал от реального времени. Подтягиваем его к часам звонка — иначе
+        все следующие реплики собеседника встали бы раньше, чем были сказаны,
+        и сверка эха с микрофоном (calls.drop_echo) промахивалась бы."""
         try:
             self._system.stop()
         except Exception:
             pass
         try:
-            self._system = SystemAudioCapture()
+            self._system = self._system_factory()
             self._system.start()
-            return True
         except Exception:
             return False
+        self._reanchor("system")
+        return True
+
+    def _reanchor(self, side: str) -> None:
+        """Поднять счётчик стороны до времени от старта записи (только вперёд)."""
+        if self._started_mono is None:
+            return
+        wall = int((self._clock() - self._started_mono) * _SR16)
+        if wall > self._consumed[side]:
+            self._consumed[side] = wall
