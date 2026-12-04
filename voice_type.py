@@ -1607,6 +1607,7 @@ def run_app(args):
                 ctrl.put("abort")
         current_hotkey["value"] = name
         hotkey_obj_holder["key"] = new_key
+        sync_mouse_buttons()
         persist()
         log(f"[i] Hotkey set: {name}")
         return None
@@ -1623,6 +1624,7 @@ def run_app(args):
             ctrl.put("call_stop")
         current_call_hotkey["value"] = name
         call_hotkey_obj_holder["key"] = new_key
+        sync_mouse_buttons()
         persist()
         log(f"[i] Call hotkey set: {name}")
         return None
@@ -3165,6 +3167,19 @@ def run_app(args):
         except Exception as e:
             log(f"[!] on_release: {e}")
 
+    # кнопки мыши как хоткей: свой перехват событий мыши, только пока кнопка
+    # назначена; нажатия идут в те же on_press / on_release, что и клавиатура
+    mouse_keys = mouse_hotkey.MouseHotkeys(
+        on_press, on_release, enabled=lambda: enabled["value"], log=log
+    )
+
+    def sync_mouse_buttons():
+        mouse_keys.set_buttons({
+            k.number
+            for k in (hotkey_obj_holder["key"], call_hotkey_obj_holder["key"])
+            if mouse_hotkey.is_mouse(k)
+        })
+
     # ── определение звонков: кто держит микрофон (mic_users + call_detect) ──
     mic_state = {"on_mic": frozenset(), "names": {}}
 
@@ -3285,6 +3300,7 @@ def run_app(args):
     listener = keyboard.Listener(on_press=on_press, on_release=on_release)
     listener.daemon = True
     listener.start()
+    sync_mouse_buttons()
 
     get_transcriber()
     warm_polisher_async()
@@ -3348,7 +3364,12 @@ def main():
         default="auto",
         help="Начальный язык: ru / uk / en / auto. Можно менять налету в menubar.",
     )
-    ap.add_argument("--hotkey", default="right_option")
+    ap.add_argument(
+        "--hotkey",
+        default="right_option",
+        help="right_option, left_option, fn, right_shift, f13..f19, "
+        "mouse4 (mouse Back), mouse5 (mouse Forward).",
+    )
     ap.add_argument(
         "--no-paste",
         action="store_true",
