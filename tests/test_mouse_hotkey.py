@@ -1,3 +1,4 @@
+import threading
 import unittest
 
 import mouse_hotkey as mh
@@ -46,6 +47,144 @@ class TestDecide(unittest.TestCase):
         self.assertEqual(mh.OTHER_DOWN, Quartz.kCGEventOtherMouseDown)
         self.assertEqual(mh.OTHER_UP, Quartz.kCGEventOtherMouseUp)
         self.assertEqual(mh.OTHER_DRAGGED, Quartz.kCGEventOtherMouseDragged)
+
+
+class _FakeListener:
+    def __init__(self, intercept):
+        self.intercept = intercept
+        self.started = False
+        self.stopped = False
+        self.enabled = True
+        self.reenabled = 0
+
+    def start(self):
+        self.started = True
+
+    def stop(self):
+        self.stopped = True
+
+    def ensure_enabled(self):
+        if self.enabled:
+            return False
+        self.enabled = True
+        self.reenabled += 1
+        return True
+
+
+class TestMouseHotkeys(unittest.TestCase):
+    def make(self, enabled=True, reader=lambda event: event, factory=None):
+        self.pressed, self.released, self.logs = [], [], []
+        self.got = threading.Event()
+        self.listeners = []
+
+        def on_press(key):
+            self.pressed.append(key)
+            self.got.set()
+
+        def on_release(key):
+            self.released.append(key)
+            self.got.set()
+
+        def default_factory(intercept):
+            lst = _FakeListener(intercept)
+            self.listeners.append(lst)
+            return lst
+
+        self.flag = {"on": enabled}
+        return mh.MouseHotkeys(
+            on_press,
+            on_release,
+            enabled=lambda: self.flag["on"],
+            log=self.logs.append,
+            listener_factory=factory or default_factory,
+            button_reader=reader,
+        )
+
+    def test_no_listener_until_a_button_is_assigned(self):
+        m = self.make()
+        m.set_buttons(set())
+        self.assertFalse(m.running)
+        self.assertEqual(self.listeners, [])
+        m.set_buttons({3})
+        self.assertTrue(m.running)
+        self.assertTrue(self.listeners[0].started)
+
+    def test_empty_set_stops_the_listener(self):
+        m = self.make()
+        m.set_buttons({3})
+        m.set_buttons(set())
+        self.assertFalse(m.running)
+        self.assertTrue(self.listeners[0].stopped)
+
+    def test_changing_buttons_keeps_one_listener(self):
+        m = self.make()
+        m.set_buttons({3})
+        m.set_buttons({3, 4})
+        self.assertEqual(len(self.listeners), 1)
+        self.assertEqual(m.buttons, frozenset({3, 4}))
+
+    def test_assigned_button_is_swallowed_and_dispatched(self):
+        m = self.make()
+        m.set_buttons({3})
+        self.assertIsNone(m._intercept(mh.OTHER_DOWN, 3))
+        self.assertTrue(self.got.wait(1.0))
+        self.assertEqual(self.pressed, [mh.MouseButton(3)])
+
+    def test_release_is_dispatched(self):
+        m = self.make()
+        m.set_buttons({4})
+        self.assertIsNone(m._intercept(mh.OTHER_UP, 4))
+        self.assertTrue(self.got.wait(1.0))
+        self.assertEqual(self.released, [mh.MouseButton(4)])
+
+    def test_unassigned_button_passes_through(self):
+        m = self.make()
+        m.set_buttons({3})
+        self.assertEqual(m._intercept(mh.OTHER_DOWN, 4), 4)
+        self.assertFalse(self.got.wait(0.2))
+
+    def test_paused_passes_through(self):
+        m = self.make(enabled=False)
+        m.set_buttons({3})
+        self.assertEqual(m._intercept(mh.OTHER_DOWN, 3), 3)
+
+    def test_other_event_types_pass_without_reading(self):
+        def reader(event):
+            raise AssertionError("must not read the button of a move event")
+
+        m = self.make(reader=reader)
+        m.set_buttons({3})
+        self.assertEqual(m._intercept(5, "move"), "move")  # kCGEventMouseMoved
+
+    def test_reader_error_passes_the_event(self):
+        def reader(event):
+            raise RuntimeError("bad event")
+
+        m = self.make(reader=reader)
+        m.set_buttons({3})
+        self.assertEqual(m._intercept(mh.OTHER_DOWN, "ev"), "ev")
+
+    def test_disabled_tap_is_reenabled_and_logged(self):
+        m = self.make()
+        m.set_buttons({3})
+        self.listeners[0].enabled = False
+        m._check_tap()
+        self.assertEqual(self.listeners[0].reenabled, 1)
+        self.assertTrue(any("re-enabled" in s for s in self.logs))
+
+    def test_listener_start_failure_is_logged(self):
+        def factory(intercept):
+            raise RuntimeError("no accessibility")
+
+        m = self.make(factory=factory)
+        m.set_buttons({3})
+        self.assertFalse(m.running)
+        self.assertTrue(any("no accessibility" in s for s in self.logs))
+
+
+class TestButtonIsDown(unittest.TestCase):
+    def test_returns_bool_or_none_never_raises(self):
+        self.assertIn(mh.button_is_down(3), (True, False, None))
 
 
 if __name__ == "__main__":
