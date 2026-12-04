@@ -2,6 +2,7 @@ import os
 import re
 import shlex
 import subprocess
+import tempfile
 import unittest
 from unittest import mock
 
@@ -63,6 +64,52 @@ class TestPure(unittest.TestCase):
         self.assertFalse(P.should_open_at_launch(st(microphone=U, accessibility=U)))
         self.assertFalse(P.should_open_at_launch({}))
         self.assertTrue(P.should_open_at_launch(st(accessibility=M)))
+
+    def test_resume_opens_the_page_even_when_nothing_is_missing(self):
+        self.assertTrue(P.should_open_at_launch(st(), resume=True))
+        self.assertFalse(P.should_open_at_launch(st(), resume=False))
+        self.assertFalse(P.should_open_at_launch(st(microphone=U), resume=False))
+
+    def test_flow_marker_within_ttl_resumes(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "perm-flow")
+            P.mark_flow(path, now=1000.0)
+            self.assertTrue(P.take_flow(path, now=1000.0 + P.FLOW_TTL_SEC))
+
+    def test_flow_marker_after_ttl_does_not_resume(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "perm-flow")
+            P.mark_flow(path, now=1000.0)
+            self.assertFalse(P.take_flow(path, now=1000.0 + P.FLOW_TTL_SEC + 1))
+            self.assertFalse(os.path.exists(path))
+
+    def test_flow_marker_is_one_shot(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "perm-flow")
+            P.mark_flow(path, now=1000.0)
+            self.assertTrue(P.take_flow(path, now=1001.0))
+            self.assertFalse(os.path.exists(path))
+            self.assertFalse(P.take_flow(path, now=1001.0))
+
+    def test_flow_marker_missing_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertFalse(P.take_flow(os.path.join(d, "nope"), now=1.0))
+
+    def test_flow_marker_garbage_and_future_are_removed_without_resume(self):
+        with tempfile.TemporaryDirectory() as d:
+            for i, text in enumerate(("", "abc", "nan", "5000.0")):
+                path = os.path.join(d, f"m{i}")
+                with open(path, "w") as f:
+                    f.write(text)
+                self.assertFalse(P.take_flow(path, now=1000.0), text)
+                self.assertFalse(os.path.exists(path), text)
+
+    def test_flow_marker_write_error_is_swallowed_and_logged(self):
+        logs = []
+        with tempfile.TemporaryDirectory() as d:
+            bad = os.path.join(d, "no-such-dir", "perm-flow")
+            P.mark_flow(bad, now=1.0, log=logs.append)
+        self.assertEqual(len(logs), 1)
 
     def test_needs_restart_only_for_hotkey_permissions_granted_later(self):
         self.assertTrue(P.needs_restart(st(input_monitoring=M), st()))

@@ -1427,7 +1427,13 @@ def run_app(args):
     perm_start = permissions.check_all()
     perm_ctx = {"start": perm_start, "now": dict(perm_start), "checked_at": time.time(),
                 "launch_done": False, "launch_tries": 0, "launch_next": 0.0,
-                "auth_at": 0.0}
+                "auth_at": 0.0, "resume": False}
+    # перезапуск посреди прохода по странице «Разрешения» (macOS «Закрыть и
+    # открыть снова» или наша кнопка): маркер читаем один раз и удаляем
+    perm_flow_path = os.path.join(config.config_dir(), "perm-flow")
+    perm_ctx["resume"] = permissions.take_flow(perm_flow_path, time.time(), log=log)
+    if perm_ctx["resume"]:
+        log("[perm] restart in the middle of the permissions flow: reopening the page")
     _missing = permissions.missing_required(perm_start)
     if _missing:
         log(f"[!] missing permissions: {', '.join(_missing)}", err=True)
@@ -2006,6 +2012,7 @@ def run_app(args):
             elif lid == "logs" and _logs_dir():
                 subprocess.Popen(["open", _logs_dir()])
         elif name == "perm_request":
+            permissions.mark_flow(perm_flow_path, time.time(), log=log)
             pid = a.get("id")
             app_path = login_item.app_bundle_path()
             bid = login_item.bundle_id(app_path) if app_path else None
@@ -2018,8 +2025,11 @@ def run_app(args):
                     or call_state["value"] != "idle" or call_session["active"]):
                 log("[perm] restart refused: busy")
                 notify("Voice Type", i18n.t("notify.relaunch_busy"))
-            elif not permissions.relaunch_now(log=log):
-                notify("Voice Type", i18n.t("notify.relaunch_failed"))
+            else:
+                # маркер — ДО relaunch_now: он завершает процесс
+                permissions.mark_flow(perm_flow_path, time.time(), log=log)
+                if not permissions.relaunch_now(log=log):
+                    notify("Voice Type", i18n.t("notify.relaunch_failed"))
         else:
             log(f"[settings] unknown action: {name}")
         return {}
@@ -2337,7 +2347,8 @@ def run_app(args):
             try:
                 refresh_permissions(now)
                 if not perm_ctx["launch_done"] and now >= perm_ctx["launch_next"]:
-                    if not (permissions.should_open_at_launch(perm_ctx["now"])
+                    if not (permissions.should_open_at_launch(perm_ctx["now"],
+                                                              resume=perm_ctx["resume"])
                             and settings_bridge_obj.available()):
                         perm_ctx["launch_done"] = True
                     elif open_settings("permissions"):

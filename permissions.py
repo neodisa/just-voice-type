@@ -43,10 +43,53 @@ def next_missing(st: Mapping[str, str]) -> Optional[str]:
     return m[0] if m else None
 
 
-def should_open_at_launch(st: Mapping[str, str]) -> bool:
+def should_open_at_launch(st: Mapping[str, str], resume: bool = False) -> bool:
     """unknown не считается: сломанная проверка не должна открывать окно
-    при каждом запуске."""
-    return bool(missing_required(st))
+    при каждом запуске. resume — перезапуск посреди прохода по странице
+    (см. take_flow): страница возвращается, даже если всё уже выдано."""
+    return resume or bool(missing_required(st))
+
+
+# Перезапуск посреди прохода: macOS сам предлагает «Закрыть и открыть снова»
+# после выдачи Input Monitoring, плюс наша кнопка перезапуска. Перед любым
+# действием на странице пишем в файл время; при старте читаем один раз.
+FLOW_TTL_SEC = 180.0
+
+
+def mark_flow(path: str, now: float, log: Optional[Callable[[str], None]] = None) -> None:
+    """Не бросает: не записалось — страница просто не вернётся после рестарта."""
+    try:
+        with open(path, "w") as f:
+            f.write(repr(float(now)))
+    except Exception as e:
+        if log:
+            log(f"[perm] flow marker not written: {type(e).__name__}: {e}")
+
+
+def take_flow(path: str, now: float, log: Optional[Callable[[str], None]] = None) -> bool:
+    """Читает маркер и удаляет его (одноразовый). True — маркер свежий
+    (не старше FLOW_TTL_SEC); пустой, битый или из будущего — нет."""
+    try:
+        with open(path) as f:
+            text = f.read()
+    except FileNotFoundError:
+        return False
+    except Exception as e:
+        if log:
+            log(f"[perm] flow marker unreadable: {type(e).__name__}: {e}")
+        text = ""
+    try:
+        os.remove(path)
+    except FileNotFoundError:
+        pass
+    except Exception as e:
+        if log:
+            log(f"[perm] flow marker not removed: {type(e).__name__}: {e}")
+    try:
+        age = now - float(text.strip())
+    except (ValueError, OverflowError):
+        return False
+    return 0.0 <= age <= FLOW_TTL_SEC
 
 
 def needs_restart(at_start: Mapping[str, str], now: Mapping[str, str]) -> bool:

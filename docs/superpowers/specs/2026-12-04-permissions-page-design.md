@@ -154,7 +154,15 @@ missing.
 - The startup log names what is actually missing, e.g.
   `[!] missing permissions: input_monitoring, accessibility`.
 - If the user closes the page with something still missing, it does not
-  reopen until the next launch.
+  reopen until the next launch (except after a restart in the middle of the
+  flow, see below).
+- If the app restarts within 3 minutes of a Permissions page action, the page
+  opens again even when nothing required is missing, so the user sees the
+  result and can finish the optional rows. Two cases: macOS «Закрыть и
+  открыть снова» after Input Monitoring is switched on, and our own restart
+  button. Any page button (request or restart) writes a marker file
+  `perm-flow` (the time as text) in the config dir, before the restart; at
+  startup it is read once and deleted whatever its age, so it is one-shot.
 
 ## Menu
 
