@@ -131,8 +131,10 @@ exactly as today.
 
 - `call_start` sets `call_session["labeled"] = (kind == "tap")`. Every call
   job (chunks and stop tails) carries `"labeled"`.
-- **Labeled job:** `tr.transcribe_phrases(...)`. Phrases that are
-  hallucinations (`is_hallucination`) are dropped. Each phrase becomes
+- **Labeled job:** `tr.transcribe_phrases(...)`. The hallucination filter
+  (`is_hallucination`) runs on the whole chunk text, as today, not per
+  phrase: per phrase it would drop real short replies («Да.», «Ок») because
+  it treats any text of 1–2 characters as junk. Each phrase becomes
   `Phrase(job_ts + start, job_ts + end, job["side"], text)` in
   `call_lines[sid]`, and its formatted labeled line goes to the live file.
 - **Unlabeled job:** as today, `tr.transcribe(...)` gives one

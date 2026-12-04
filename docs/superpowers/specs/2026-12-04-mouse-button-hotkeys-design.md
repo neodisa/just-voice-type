@@ -56,7 +56,11 @@ Pure parts, unit-tested:
 Native part:
 
 - `MouseHotkeys(on_press, on_release, enabled, log)` wraps a
-  `pynput.mouse.Listener` with `darwin_intercept`.
+  `pynput.mouse.Listener` with `darwin_intercept`. The listener subclass
+  narrows the event mask to `kCGEventOtherMouseDown` / `kCGEventOtherMouseUp`
+  (pynput's default mask includes every mouse move and scroll, which in an
+  active tap would run the pointer through Python) and skips pynput's own
+  event parsing, which the intercept does not need.
 - `set_buttons(numbers: set[int])`: with a non-empty set it starts the
   listener (if not running) and swaps the set atomically; with an empty set it
   stops the listener. So no mouse event tap exists unless a mouse button is
@@ -69,9 +73,9 @@ Native part:
 - A daemon thread `mouse-hotkey` takes actions from the queue and calls
   `on_press(MouseButton(n))` / `on_release(MouseButton(n))`.
 - A slow or stalled callback makes macOS disable the tap
-  (`kCGEventTapDisabledByTimeout`). The listener is a small subclass of
-  `pynput.mouse.Listener` that keeps the tap reference from
-  `_create_event_tap` and re-enables the tap when that event arrives. The
+  (`kCGEventTapDisabledByTimeout`). The listener subclass keeps the tap
+  reference from `_create_event_tap`; the dispatcher thread, whenever it has
+  been idle for 2 s, checks `CGEventTapIsEnabled` and re-enables the tap. The
   re-enable is logged.
 - `button_is_down(number) -> bool | None`:
   `Quartz.CGEventSourceButtonState(kCGEventSourceStateHIDSystemState, n)`,
@@ -99,13 +103,15 @@ Native part:
 - `settings_model.HOTKEYS` gets `"mouse4"` and `"mouse5"` at the end, with a
   separator before `"mouse4"`. The «taken by the other key» rule covers them
   like any key.
-- i18n keys `settings.key.mouse4` / `settings.key.mouse5`:
-  «Мышь: кнопка «Назад»» / «Мышь: кнопка «Вперёд»», and
-  "Mouse: Back button" / "Mouse: Forward button".
-- Every place that names the key (status line in the menu, «hold …» hints,
-  `{key}` in settings notes) goes through `key_label` / `i18n.key_name`, so it
-  shows the same text. Short form for the menu status line: «кнопка мыши
-  «Назад»» / "mouse Back button".
+- i18n keys `settings.key.mouse4` / `settings.key.mouse5` (picker labels,
+  lowercase like «правый Option»): «кнопка мыши «Назад»» / «кнопка мыши
+  «Вперёд»», and "mouse Back button" / "mouse Forward button".
+- `key.mouse4` / `key.mouse5` (`i18n.key_name`, used in «удерживайте …»,
+  «нажмите …»): the accusative «кнопку мыши «Назад»» / «кнопку мыши
+  «Вперёд»»; in English the same as the picker label.
+- The `{key}` fill in settings strings («Нажмите {key} или…») uses
+  `i18n.key_name` for a mouse key, so the case is right; keyboard keys keep
+  `key_label` as today.
 - The SwiftUI helper needs no change: the picker is drawn from the options the
   Python model sends.
 
