@@ -5,8 +5,11 @@
 обёрнуты так, что никогда не бросают исключений."""
 from __future__ import annotations
 
+import os
 import shlex
-from typing import Mapping, Optional, Sequence
+import subprocess
+import sys
+from typing import Callable, Dict, Mapping, Optional, Sequence
 
 GRANTED, MISSING, UNKNOWN = "granted", "missing", "unknown"
 REQUIRED = ("microphone", "input_monitoring", "accessibility")
@@ -65,3 +68,156 @@ def restart_command(pid: int, app_path: Optional[str], argv: Sequence[str]) -> "
     else:
         target = shlex.join(list(argv))
     return ["/bin/sh", "-c", wait + "exec " + target]
+
+
+# ── проверки (pyobjc; каждая обёрнута) ────────────────────────────────────
+def _mic_raw() -> int:
+    import AVFoundation  # type: ignore
+
+    return int(AVFoundation.AVCaptureDevice.authorizationStatusForMediaType_("soun"))
+
+
+def _listen_ok() -> bool:
+    import Quartz  # type: ignore
+
+    return bool(Quartz.CGPreflightListenEventAccess())
+
+
+def _ax_ok() -> bool:
+    from ApplicationServices import (  # type: ignore
+        AXIsProcessTrustedWithOptions,
+        kAXTrustedCheckOptionPrompt,
+    )
+
+    return bool(AXIsProcessTrustedWithOptions({kAXTrustedCheckOptionPrompt: False}))
+
+
+def _mic_status(raw: int) -> str:
+    # AVAuthorizationStatus: 0 не спрашивали, 1 restricted, 2 denied, 3 authorized
+    if raw == 3:
+        return GRANTED
+    if raw in (0, 1, 2):
+        return MISSING
+    return UNKNOWN
+
+
+def _flag(fn: Callable[[], bool]) -> str:
+    try:
+        return GRANTED if fn() else MISSING
+    except Exception:
+        return UNKNOWN
+
+
+def check_all(
+    notifications: str = UNKNOWN,
+    *,
+    mic: Callable[[], int] = _mic_raw,
+    listen: Callable[[], bool] = _listen_ok,
+    ax: Callable[[], bool] = _ax_ok,
+) -> Dict[str, str]:
+    """Статус каждого разрешения. Никогда не бросает. `notifications` —
+    готовое значение из Notifier.auth_status (запрос асинхронный)."""
+    try:
+        m = _mic_status(mic())
+    except Exception:
+        m = UNKNOWN
+    return {
+        "microphone": m,
+        "input_monitoring": _flag(listen),
+        "accessibility": _flag(ax),
+        "notifications": notifications if notifications in (GRANTED, MISSING, UNKNOWN) else UNKNOWN,
+        "system_audio": UNKNOWN,  # у macOS нет публичной проверки
+    }
+
+
+# ── запросы ──────────────────────────────────────────────────────────────
+def _open_url(url: str) -> None:
+    subprocess.Popen(["/usr/bin/open", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def _ask_mic() -> None:
+    import AVFoundation  # type: ignore
+
+    AVFoundation.AVCaptureDevice.requestAccessForMediaType_completionHandler_("soun", lambda granted: None)
+
+
+def _ask_listen() -> None:
+    import Quartz  # type: ignore
+
+    Quartz.CGRequestListenEventAccess()
+
+
+def _ask_ax() -> None:
+    from ApplicationServices import (  # type: ignore
+        AXIsProcessTrustedWithOptions,
+        kAXTrustedCheckOptionPrompt,
+    )
+
+    AXIsProcessTrustedWithOptions({kAXTrustedCheckOptionPrompt: True})
+
+
+# вызов добавляет Voice Type в список в Системных настройках (в первый раз
+# macOS ещё и показывает свой диалог) — иначе включать там нечего
+_ASKERS: Dict[str, Callable[[], None]] = {
+    "input_monitoring": _ask_listen,
+    "accessibility": _ask_ax,
+}
+
+
+def request(
+    pid: str,
+    *,
+    bundle_id: Optional[str] = None,
+    log: Callable[[str], None] = print,
+    open_url: Callable[[str], None] = _open_url,
+    mic: Callable[[], int] = _mic_raw,
+    ask_mic: Callable[[], None] = _ask_mic,
+    askers: Optional[Dict[str, Callable[[], None]]] = None,
+) -> None:
+    """Кнопка строки: системный диалог или нужная страница настроек."""
+    askers = _ASKERS if askers is None else askers
+    if pid not in ORDER:
+        log(f"[perm] unknown permission: {pid}")
+        return
+    try:
+        if pid == "microphone" and mic() == 0:
+            ask_mic()  # ещё не спрашивали — хватит системного диалога
+            return
+        if pid in askers:
+            askers[pid]()
+        open_url(pane_url(pid, bundle_id))
+    except Exception as e:
+        log(f"[perm] request {pid}: {type(e).__name__}: {e}")
+
+
+# ── перезапуск ───────────────────────────────────────────────────────────
+_AUTO = object()
+
+
+def relaunch_now(
+    *,
+    app_path=_AUTO,
+    pid: Optional[int] = None,
+    argv: Optional[Sequence[str]] = None,
+    spawn: Optional[Callable[[list], object]] = None,
+    exit: Callable[[int], object] = os._exit,
+    log: Callable[[str], None] = print,
+) -> bool:
+    """Запустить ждущую команду и выйти. False — запустить не удалось,
+    приложение продолжает работать."""
+    if app_path is _AUTO:
+        import login_item
+
+        app_path = login_item.app_bundle_path()
+    pid = os.getpid() if pid is None else pid
+    argv = [sys.executable, *list(sys.orig_argv)[1:]] if argv is None else list(argv)
+    cmd = restart_command(pid, app_path, argv)
+    spawn = spawn or (lambda c: subprocess.Popen(c, start_new_session=True))
+    try:
+        spawn(cmd)
+    except Exception as e:
+        log(f"[perm] relaunch failed: {type(e).__name__}: {e}")
+        return False
+    log("[perm] relaunching to pick up new permissions")
+    exit(0)
+    return True

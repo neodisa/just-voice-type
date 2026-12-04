@@ -62,5 +62,94 @@ class TestPure(unittest.TestCase):
         self.assertTrue(cmd[2].endswith("exec /venv/bin/python voice_type.py --hotkey f13"))
 
 
+def boom():
+    raise RuntimeError("no pyobjc")
+
+
+class TestCheckAll(unittest.TestCase):
+    def check(self, mic=lambda: 3, listen=lambda: True, ax=lambda: True, notifications=G):
+        return P.check_all(notifications, mic=mic, listen=listen, ax=ax)
+
+    def test_all_granted(self):
+        self.assertEqual(self.check(), {"microphone": G, "input_monitoring": G,
+                                        "accessibility": G, "notifications": G,
+                                        "system_audio": U})
+
+    def test_microphone_raw_values(self):
+        for raw, want in ((0, M), (1, M), (2, M), (3, G), (9, U)):
+            self.assertEqual(self.check(mic=lambda r=raw: r)["microphone"], want, raw)
+
+    def test_false_is_missing_and_an_exception_is_unknown(self):
+        s = self.check(listen=lambda: False, ax=boom, mic=boom)
+        self.assertEqual((s["input_monitoring"], s["accessibility"], s["microphone"]), (M, U, U))
+
+    def test_notifications_value_passes_through_or_becomes_unknown(self):
+        self.assertEqual(self.check(notifications=M)["notifications"], M)
+        self.assertEqual(self.check(notifications="weird")["notifications"], U)
+
+
+class TestRequest(unittest.TestCase):
+    def setUp(self):
+        self.opened, self.asked, self.logs = [], [], []
+
+    def request(self, pid, mic=lambda: 2, bundle_id="com.justvoicetype.app"):
+        P.request(
+            pid, bundle_id=bundle_id, log=self.logs.append, open_url=self.opened.append,
+            mic=mic, ask_mic=lambda: self.asked.append("mic"),
+            askers={"input_monitoring": lambda: self.asked.append("listen"),
+                    "accessibility": lambda: self.asked.append("ax")},
+        )
+
+    def test_microphone_never_asked_shows_the_system_dialog_only(self):
+        self.request("microphone", mic=lambda: 0)
+        self.assertEqual((self.asked, self.opened), (["mic"], []))
+
+    def test_microphone_denied_opens_its_pane(self):
+        self.request("microphone", mic=lambda: 2)
+        self.assertEqual(self.asked, [])
+        self.assertEqual(self.opened, [P.pane_url("microphone")])
+
+    def test_hotkey_permissions_register_the_app_then_open_the_pane(self):
+        self.request("input_monitoring")
+        self.request("accessibility")
+        self.assertEqual(self.asked, ["listen", "ax"])
+        self.assertEqual(self.opened, [P.pane_url("input_monitoring"), P.pane_url("accessibility")])
+
+    def test_optional_ones_open_their_pane(self):
+        self.request("notifications")
+        self.request("system_audio")
+        self.assertEqual(self.opened, [P.pane_url("notifications", "com.justvoicetype.app"),
+                                       P.pane_url("system_audio")])
+
+    def test_unknown_id_is_logged_and_does_nothing(self):
+        self.request("camera")
+        self.assertEqual((self.asked, self.opened), ([], []))
+        self.assertTrue(any("camera" in line for line in self.logs))
+
+    def test_a_failing_native_call_is_logged_not_raised(self):
+        P.request("accessibility", log=self.logs.append, open_url=self.opened.append,
+                  askers={"accessibility": boom})
+        self.assertEqual(self.opened, [])
+        self.assertTrue(any("accessibility" in line for line in self.logs))
+
+
+class TestRelaunch(unittest.TestCase):
+    def test_spawns_the_waiting_command_and_exits(self):
+        spawned, exits = [], []
+        ok = P.relaunch_now(app_path="/Applications/X.app", pid=11, argv=["/py"],
+                            spawn=spawned.append, exit=exits.append, log=lambda s: None)
+        self.assertTrue(ok)
+        self.assertEqual(spawned, [P.restart_command(11, "/Applications/X.app", ["/py"])])
+        self.assertEqual(exits, [0])
+
+    def test_spawn_failure_keeps_running(self):
+        exits, logs = [], []
+        ok = P.relaunch_now(app_path=None, pid=11, argv=["/py"], spawn=boom,
+                            exit=exits.append, log=logs.append)
+        self.assertFalse(ok)
+        self.assertEqual(exits, [])
+        self.assertTrue(logs)
+
+
 if __name__ == "__main__":
     unittest.main()

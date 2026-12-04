@@ -171,5 +171,46 @@ class IdentTest(unittest.TestCase):
         self.assertEqual(got, [{"action": "record_call"}])
 
 
+class _Settings:
+    def __init__(self, status):
+        self._s = status
+
+    def authorizationStatus(self):
+        return self._s
+
+
+class _SettingsCenter:
+    def __init__(self, status):
+        self.status = status
+
+    def getNotificationSettingsWithCompletionHandler_(self, handler):
+        handler(_Settings(self.status))
+
+
+class TestAuthStatus(unittest.TestCase):
+    def test_unknown_without_a_center(self):
+        n = notifier.Notifier(log=lambda s: None)
+        n.refresh_auth()
+        self.assertEqual(n.auth_status, "unknown")
+
+    def test_maps_authorization_status(self):
+        for raw, want in ((0, "missing"), (1, "missing"), (2, "granted"),
+                          (3, "granted"), (4, "granted")):
+            n = notifier.Notifier(log=lambda s: None)
+            n.use_center(_SettingsCenter(raw))
+            n.refresh_auth()
+            self.assertEqual(n.auth_status, want, raw)
+
+    def test_a_failing_query_keeps_the_last_value(self):
+        class Broken:
+            def getNotificationSettingsWithCompletionHandler_(self, handler):
+                raise RuntimeError("x")
+
+        n = notifier.Notifier(log=lambda s: None)
+        n.use_center(Broken())
+        n.refresh_auth()
+        self.assertEqual(n.auth_status, "unknown")
+
+
 if __name__ == "__main__":
     unittest.main()

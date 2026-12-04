@@ -127,6 +127,9 @@ class Notifier:
         self._center = None
         self._delegate = None
         self.handlers: Dict[str, Callable[[dict], object]] = {}
+        # granted | missing | unknown — для страницы «Разрешения»;
+        # обновляет refresh_auth() (ответ macOS приходит асинхронно)
+        self.auth_status = "unknown"
 
     @property
     def native(self) -> bool:
@@ -140,6 +143,26 @@ class Notifier:
     def use_center(self, center) -> None:
         """Подменить центр уведомлений (тесты)."""
         self._center = center
+
+    def refresh_auth(self) -> None:
+        """Запросить статус разрешения на уведомления; ответ запишется в
+        auth_status. Без центра (не внутри бандла) остаётся unknown."""
+        if self._center is None:
+            return
+
+        def done(settings):
+            try:
+                raw = int(settings.authorizationStatus())
+            except Exception:
+                return
+            # UNAuthorizationStatus: 0 не спрашивали, 1 запрещено,
+            # 2 разрешено, 3 provisional, 4 ephemeral
+            self.auth_status = "granted" if raw in (2, 3, 4) else "missing"
+
+        try:
+            self._center.getNotificationSettingsWithCompletionHandler_(done)
+        except Exception as e:
+            self._log(f"[notify] settings query failed: {e}")
 
     def start(self, bundle_id: Callable[[], Optional[str]] = _bundle_id) -> None:
         """Подключиться к UNUserNotificationCenter. Вызывать с главного потока."""
