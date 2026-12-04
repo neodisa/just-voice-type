@@ -53,7 +53,7 @@ def should_open_at_launch(st: Mapping[str, str], resume: bool = False) -> bool:
 # Перезапуск посреди прохода: macOS сам предлагает «Закрыть и открыть снова»
 # после выдачи Input Monitoring, плюс наша кнопка перезапуска. Перед любым
 # действием на странице пишем в файл время; при старте читаем один раз.
-FLOW_TTL_SEC = 180.0
+FLOW_TTL_SEC = 600.0
 
 
 def mark_flow(path: str, now: float, log: Optional[Callable[[str], None]] = None) -> None:

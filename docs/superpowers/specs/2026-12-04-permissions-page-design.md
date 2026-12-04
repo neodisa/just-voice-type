@@ -156,13 +156,17 @@ missing.
 - If the user closes the page with something still missing, it does not
   reopen until the next launch (except after a restart in the middle of the
   flow, see below).
-- If the app restarts within 3 minutes of a Permissions page action, the page
+- If the app restarts within 10 minutes of the last Permissions page click, the page
   opens again even when nothing required is missing, so the user sees the
   result and can finish the optional rows. Two cases: macOS «Закрыть и
   открыть снова» after Input Monitoring is switched on, and our own restart
   button. Any page button (request or restart) writes a marker file
   `perm-flow` (the time as text) in the config dir, before the restart; at
-  startup it is read once and deleted whatever its age, so it is one-shot.
+  startup it is read once and deleted whatever its age, so it is one-shot. The 10 minutes are counted from the last click on the
+  page, not from the restart: the user may still need to switch the permission
+  on in System Settings (Touch ID or password) before macOS offers the
+  restart. If the marker write fails, the only effect is that the page does
+  not come back after the restart.
 
 ## Menu
 
