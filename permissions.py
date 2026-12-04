@@ -168,6 +168,46 @@ _ASKERS: Dict[str, Callable[[], None]] = {
 }
 
 
+# службы TCC, у которых после обновления остаётся запись со старой подписью
+TCC_SERVICES = {"input_monitoring": "ListenEvent", "accessibility": "Accessibility"}
+
+
+def _tcc_reset(service: str, bundle_id: str) -> None:
+    subprocess.run(
+        ["/usr/bin/tccutil", "reset", service, bundle_id],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5, check=False,
+    )
+
+
+def _clear_stale_entry(
+    pid: str,
+    bundle_id: Optional[str],
+    checks: Optional[Dict[str, Callable[[], bool]]],
+    reset: Optional[Callable[[str, str], None]],
+    log: Callable[[str], None],
+) -> None:
+    """Сборка подписана ad-hoc: у каждой версии своя подпись, и macOS держит
+    запись прошлой сборки — в настройках переключатель включён, а новой сборке
+    он не действует. Пока права нет, убираем старую запись, чтобы asker добавил
+    свежую. Рабочее разрешение не трогаем; не бросает."""
+    service = TCC_SERVICES.get(pid)
+    if not service or not bundle_id:
+        return  # из исходников право у терминала/python, а не у бандла
+    checks = {"input_monitoring": _listen_ok, "accessibility": _ax_ok} if checks is None else checks
+    reset = _tcc_reset if reset is None else reset
+    try:
+        if checks[pid]():
+            return
+    except Exception as e:
+        log(f"[perm] {pid} check failed, not clearing: {type(e).__name__}: {e}")
+        return  # статус неизвестен — ничего не сбрасываем
+    try:
+        reset(service, bundle_id)
+        log(f"[perm] cleared the old {pid.replace('_', ' ')} entry")
+    except Exception as e:
+        log(f"[perm] reset {pid}: {type(e).__name__}: {e}")
+
+
 def request(
     pid: str,
     *,
@@ -177,6 +217,8 @@ def request(
     mic: Callable[[], int] = _mic_raw,
     ask_mic: Callable[[], None] = _ask_mic,
     askers: Optional[Dict[str, Callable[[], None]]] = None,
+    checks: Optional[Dict[str, Callable[[], bool]]] = None,
+    reset: Optional[Callable[[str, str], None]] = None,
 ) -> None:
     """Кнопка строки: системный диалог или нужная страница настроек."""
     askers = _ASKERS if askers is None else askers
@@ -193,6 +235,7 @@ def request(
             if never_asked:
                 ask_mic()  # ещё не спрашивали — хватит системного диалога
                 return
+        _clear_stale_entry(pid, bundle_id, checks, reset, log)
         if pid in askers:
             askers[pid]()
         open_url(pane_url(pid, bundle_id))

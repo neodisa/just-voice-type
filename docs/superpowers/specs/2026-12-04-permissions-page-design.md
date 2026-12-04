@@ -69,12 +69,20 @@ Each button calls `permissions.request(id)`:
 - `microphone`: if the status is not determined, the system dialog
   (`requestAccessForMediaType_completionHandler_`); otherwise (denied) open
   System Settings → Privacy & Security → Microphone.
-- `input_monitoring`: `CGRequestListenEventAccess()` (adds Voice Type to the
-  list; the first time macOS also shows its own dialog), then open the Input
-  Monitoring page.
-- `accessibility`: `AXIsProcessTrustedWithOptions({prompt: True})` (adds the
-  app to the list; first time a system dialog), then open the Accessibility
-  page.
+- `input_monitoring`: in the app bundle and while the permission is missing
+  (checked at click time with `CGPreflightListenEventAccess`), first run
+  `tccutil reset ListenEvent <bundle id>`: the build is ad-hoc signed, so an
+  earlier build leaves an entry that System Settings shows as on but macOS no
+  longer applies to the new build, and flipping the switch cannot fix it. Then
+  `CGRequestListenEventAccess()` (adds Voice Type to the list; the first time
+  macOS also shows its own dialog), then open the Input Monitoring page.
+- `accessibility`: in the app bundle and while the permission is missing
+  (checked at click time with `AXIsProcessTrustedWithOptions`), first run
+  `tccutil reset Accessibility <bundle id>`, for the same stale-entry reason as
+  above. Then `AXIsProcessTrustedWithOptions({prompt: True})` (adds the app to
+  the list; first time a system dialog), then open the Accessibility page.
+  A granted permission is never reset, nor when the check fails or there is no
+  bundle id (running from source).
 - `notifications`: open System Settings → Notifications → Voice Type (the
   app already asks once at startup, in `Notifier.start`).
 - `system_audio`: open the Screen & System Audio Recording page. The row text

@@ -261,6 +261,7 @@ python3 voice_type.py --engine faster --model large-v3                # CPU fast
 |---|---|
 | No menubar icon | Check Bartender/HiddenBar isn't hiding it. |
 | Icon shows but the hotkey is dead | Open **Settings → Permissions**: Input Monitoring and Accessibility must be ✓, then **Restart Voice Type**. Running from source: grant them to Terminal (or the launcher) and restart it. |
+| Permissions show ✕ although *Just Voice Type* is switched on in System Settings (usually after an update) | The switch belongs to an earlier build's signature. Click **Allow** on the row: Voice Type clears the old Input Monitoring / Accessibility entry first, then adds a fresh one — switch it on in the page that opens and click **Restart Voice Type**. |
 | Mouse button assigned but nothing happens | A mouse utility (Logi Options+, SteerMouse, BetterTouchTool…) may turn side buttons into keystrokes before macOS sees them — set them back to plain Back/Forward there. Accessibility must be granted, as for the keyboard key. |
 | Capsule doesn't show up | Tkinter wasn't built into your system Python. Install Python via Homebrew or python.org. |
 | No sounds | Check **Settings → General → Sounds** isn't *No sounds*. The styles play `sounds/<style>/*.wav` through `afplay`; *macOS system sounds* need Tink/Pop in `/System/Library/Sounds/`. |

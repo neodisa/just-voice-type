@@ -8,6 +8,32 @@ import permissions as P
 G, M, U = P.GRANTED, P.MISSING, P.UNKNOWN
 
 
+class RealTccutilCalled(BaseException):
+    """BaseException: `except Exception` в request() её не проглотит, тест упадёт."""
+
+
+def _forbid_real_tccutil(*args, **kwargs):
+    raise RealTccutilCalled(f"a test reached the real tccutil: {args!r}")
+
+
+_REAL_TCC_RESET = P._tcc_reset
+_patches = []
+
+
+def setUpModule():
+    # Страховка: настоящий `tccutil reset` стёр бы живые разрешения на этом Mac.
+    # Забытая инъекция checks/reset в тесте -> громкое падение, а не сброс.
+    for target in (mock.patch.object(P, "_tcc_reset", _forbid_real_tccutil),
+                   mock.patch.object(P.subprocess, "run", _forbid_real_tccutil)):
+        target.start()
+        _patches.append(target)
+
+
+def tearDownModule():
+    while _patches:
+        _patches.pop().stop()
+
+
 def st(**kw):
     base = {p: G for p in P.ORDER}
     base["system_audio"] = U
@@ -110,16 +136,32 @@ class TestCheckAll(unittest.TestCase):
         self.assertTrue(set(s.values()) <= {G, M, U})
 
 
+def boom2(*a):
+    raise OSError("tccutil gone")
+
+
 class TestRequest(unittest.TestCase):
     def setUp(self):
         self.opened, self.asked, self.logs = [], [], []
 
-    def request(self, pid, mic=lambda: 2, bundle_id="com.justvoicetype.app"):
+    def request(self, pid, mic=lambda: 2, bundle_id="com.justvoicetype.app",
+                checks=None, reset=None):
+        self.calls = []  # общий порядок: reset -> asker -> pane
+        self.resets = []
+
+        def fake_reset(service, bid):
+            self.calls.append("reset")
+            self.resets.append((service, bid))
+
+        checks = {"input_monitoring": lambda: True, "accessibility": lambda: True} \
+            if checks is None else checks
         P.request(
-            pid, bundle_id=bundle_id, log=self.logs.append, open_url=self.opened.append,
+            pid, bundle_id=bundle_id, log=self.logs.append,
+            open_url=lambda u: (self.calls.append("pane"), self.opened.append(u)),
             mic=mic, ask_mic=lambda: self.asked.append("mic"),
-            askers={"input_monitoring": lambda: self.asked.append("listen"),
-                    "accessibility": lambda: self.asked.append("ax")},
+            askers={"input_monitoring": lambda: (self.calls.append("ask"), self.asked.append("listen")),
+                    "accessibility": lambda: (self.calls.append("ask"), self.asked.append("ax"))},
+            checks=checks, reset=fake_reset if reset is None else reset,
         )
 
     def test_microphone_never_asked_shows_the_system_dialog_only(self):
@@ -137,6 +179,53 @@ class TestRequest(unittest.TestCase):
         self.assertEqual(self.asked, ["listen", "ax"])
         self.assertEqual(self.opened, [P.pane_url("input_monitoring"), P.pane_url("accessibility")])
 
+    def missing_checks(self):
+        return {"input_monitoring": lambda: False, "accessibility": lambda: False}
+
+    def test_accessibility_missing_clears_the_old_entry_before_asking(self):
+        self.request("accessibility", checks=self.missing_checks())
+        self.assertEqual(self.resets, [("Accessibility", "com.justvoicetype.app")])
+        self.assertEqual(self.calls, ["reset", "ask", "pane"])
+        self.assertTrue(any("cleared the old accessibility entry" in l for l in self.logs))
+
+    def test_input_monitoring_missing_clears_the_old_entry_before_asking(self):
+        self.request("input_monitoring", checks=self.missing_checks())
+        self.assertEqual(self.resets, [("ListenEvent", "com.justvoicetype.app")])
+        self.assertEqual(self.calls, ["reset", "ask", "pane"])
+
+    def test_granted_at_click_time_is_never_reset(self):
+        self.request("accessibility", checks={"accessibility": lambda: True})
+        self.assertEqual(self.resets, [])
+        self.assertEqual(self.calls, ["ask", "pane"])
+
+    def test_no_bundle_id_means_no_reset(self):
+        self.request("accessibility", bundle_id=None, checks=self.missing_checks())
+        self.assertEqual(self.resets, [])
+        self.assertEqual(self.calls, ["ask", "pane"])
+
+    def test_failing_check_is_unknown_so_no_reset(self):
+        self.request("input_monitoring", checks={"input_monitoring": boom})
+        self.assertEqual(self.resets, [])
+        self.assertEqual(self.calls, ["ask", "pane"])
+
+    def test_failing_reset_is_logged_and_the_flow_goes_on(self):
+        self.request("accessibility", checks=self.missing_checks(), reset=boom2)
+        self.assertEqual(self.calls, ["ask", "pane"])
+        self.assertTrue(any(l.startswith("[perm]") and "reset" in l for l in self.logs))
+
+    def test_other_permissions_never_reset(self):
+        for pid, mic in (("microphone", lambda: 0), ("microphone", lambda: 2),
+                         ("notifications", lambda: 2), ("system_audio", lambda: 2)):
+            self.request(pid, mic=mic, checks=self.missing_checks())
+            self.assertEqual(self.resets, [], pid)
+
+    def test_tcc_reset_runs_tccutil_quietly(self):
+        with mock.patch.object(P.subprocess, "run") as run:
+            _REAL_TCC_RESET("Accessibility", "com.example.app")
+        run.assert_called_once_with(
+            ["/usr/bin/tccutil", "reset", "Accessibility", "com.example.app"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5, check=False)
+
     def test_optional_ones_open_their_pane(self):
         self.request("notifications")
         self.request("system_audio")
@@ -150,7 +239,7 @@ class TestRequest(unittest.TestCase):
 
     def test_a_failing_native_call_is_logged_not_raised(self):
         P.request("accessibility", log=self.logs.append, open_url=self.opened.append,
-                  askers={"accessibility": boom})
+                  askers={"accessibility": boom}, bundle_id=None)
         self.assertEqual(self.opened, [])
         self.assertTrue(any("accessibility" in line for line in self.logs))
 
