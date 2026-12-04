@@ -76,6 +76,24 @@ class TestStatus(Base):
 
 
 class TestGeneral(Base):
+    def test_hotkey_picker_lists_mouse_buttons(self):
+        p = build(view(hotkey="right_option", call_hotkey="f13"))["data"]["general"]["hotkey"]
+        opt = {o["value"]: o for o in p["options"]}
+        self.assertEqual(opt["mouse4"]["label"], "кнопка мыши «Назад»")
+        self.assertEqual(opt["mouse5"]["label"], "кнопка мыши «Вперёд»")
+        self.assertTrue(opt["mouse4"]["separator_before"])
+        self.assertFalse(opt["mouse5"]["separator_before"])
+
+    def test_mouse_button_taken_by_call_key_is_disabled(self):
+        p = build(view(hotkey="right_option", call_hotkey="mouse5"))["data"]["general"]["hotkey"]
+        opt = {o["value"]: o for o in p["options"]}
+        self.assertTrue(opt["mouse5"]["disabled"])
+        self.assertEqual(opt["mouse5"]["note"], "звонки")
+
+    def test_calls_caption_names_a_mouse_key_in_the_accusative(self):
+        s = build(view(call_hotkey="mouse5"))["strings"]
+        self.assertIn("Нажмите кнопку мыши «Вперёд»", s["calls.empty.caption"])
+
     def test_hotkey_picker_marks_call_key(self):
         p = build(view(hotkey="right_option", call_hotkey="f13"))["data"]["general"]["hotkey"]
         self.assertEqual(p["value"], "right_option")
@@ -286,6 +304,11 @@ class TestTermsAboutData(Base):
 
 
 class TestValidateSet(Base):
+    def test_mouse_hotkeys(self):
+        self.assertEqual(self.ok("hotkey", "mouse4"), "mouse4")
+        self.assertEqual(self.ok("call_hotkey", "mouse5"), "mouse5")
+        self.bad("call_hotkey", "mouse4", hotkey="mouse4")
+
     def ok(self, key, value, **kw):
         v, err = sm.validate_set(view(**kw), key, value)
         self.assertIsNone(err, (key, value))

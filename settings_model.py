@@ -18,11 +18,15 @@ import i18n
 import languages
 import menubar_icon
 import model_catalog
+import mouse_hotkey
 
 HOTKEYS = (
     "right_option", "left_option", "fn", "right_cmd", "left_cmd", "right_ctrl",
     "right_shift", "f13", "f14", "f15", "f16", "f17", "f18", "f19",
+    "mouse4", "mouse5",
 )
+# с этих пунктов в списке клавиш начинается новая группа
+KEY_GROUP_STARTS = ("f13", "mouse4")
 KEY_GLYPHS = {
     "right_option": "⌥", "left_option": "⌥", "right_cmd": "⌘", "left_cmd": "⌘",
     "right_ctrl": "⌃", "right_shift": "⇧",
@@ -161,7 +165,7 @@ def _key_picker(value: str, taken: str, taken_note: str, caption: str) -> dict:
                 glyph=KEY_GLYPHS.get(name),
                 note=taken_note if busy else None,
                 disabled=busy,
-                separator_before=name == "f13",
+                separator_before=name in KEY_GROUP_STARTS,
             )
         )
     return {"value": value, "caption": caption, "disabled_reason": None, "options": opts}
@@ -402,7 +406,13 @@ def _status(v: View) -> dict:
 
 def _strings(v: View) -> dict:
     fill = {
-        "{key}": key_label(v.call_hotkey),
+        # «Нажмите {key}…»: у кнопки мыши подпись из списка («кнопка мыши …»)
+        # не склоняется, берём имя в винительном падеже
+        "{key}": (
+            i18n.key_name(v.call_hotkey)
+            if mouse_hotkey.parse(v.call_hotkey)
+            else key_label(v.call_hotkey)
+        ),
         "{version}": str((v.update or {}).get("version") or ""),
     }
     out = {}
