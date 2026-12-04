@@ -1,7 +1,17 @@
 import threading
+import time
 import unittest
 
 import mouse_hotkey as mh
+
+
+def _wait_until(cond, timeout=1.0):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if cond():
+            return True
+        time.sleep(0.01)
+    return cond()
 
 
 class TestNames(unittest.TestCase):
@@ -56,6 +66,10 @@ class _FakeListener:
         self.stopped = False
         self.enabled = True
         self.reenabled = 0
+        self.alive = True
+
+    def is_alive(self):
+        return self.alive
 
     def start(self):
         self.started = True
@@ -133,8 +147,9 @@ class TestMouseHotkeys(unittest.TestCase):
     def test_release_is_dispatched(self):
         m = self.make()
         m.set_buttons({4})
+        self.assertIsNone(m._intercept(mh.OTHER_DOWN, 4))
         self.assertIsNone(m._intercept(mh.OTHER_UP, 4))
-        self.assertTrue(self.got.wait(1.0))
+        self.assertTrue(_wait_until(lambda: self.released))
         self.assertEqual(self.released, [mh.MouseButton(4)])
 
     def test_unassigned_button_passes_through(self):
@@ -180,6 +195,83 @@ class TestMouseHotkeys(unittest.TestCase):
         m.set_buttons({3})
         self.assertFalse(m.running)
         self.assertTrue(any("no accessibility" in s for s in self.logs))
+
+
+    def test_release_pairs_with_swallowed_press_even_after_pause(self):
+        m = self.make()
+        m.set_buttons({3})
+        self.assertIsNone(m._intercept(mh.OTHER_DOWN, 3))
+        self.flag["on"] = False
+        self.assertIsNone(m._intercept(mh.OTHER_UP, 3))
+        self.assertTrue(_wait_until(lambda: self.released))
+        self.assertEqual(self.released, [mh.MouseButton(3)])
+
+    def test_release_of_unswallowed_press_passes_through(self):
+        m = self.make(enabled=False)
+        m.set_buttons({3})
+        self.assertEqual(m._intercept(mh.OTHER_DOWN, 3), 3)
+        self.flag["on"] = True
+        self.assertEqual(m._intercept(mh.OTHER_UP, 3), 3)
+        self.assertFalse(_wait_until(lambda: self.released, timeout=0.2))
+
+    def test_unassigning_a_held_button_releases_it(self):
+        m = self.make()
+        m.set_buttons({3})
+        m._intercept(mh.OTHER_DOWN, 3)
+        m.set_buttons(set())
+        self.assertTrue(_wait_until(lambda: self.released))
+        self.assertEqual(self.released, [mh.MouseButton(3)])
+
+    def test_dead_listener_is_replaced(self):
+        m = self.make()
+        m.set_buttons({3})
+        self.listeners[0].alive = False
+        m.set_buttons({3})
+        self.assertEqual(len(self.listeners), 2)
+        self.assertTrue(m.running)
+
+    def test_listener_without_a_tap_is_not_running(self):
+        class _Tapless(_FakeListener):
+            tap = None
+
+            def is_alive(self):
+                return False
+
+        m = self.make(factory=lambda intercept: _Tapless(intercept))
+        m.set_buttons({3})
+        self.assertFalse(m.running)
+        self.assertTrue(any("no event tap" in s for s in self.logs))
+
+    def test_events_from_a_replaced_listener_pass_through(self):
+        m = self.make()
+        m.set_buttons({3})
+        old = self.listeners[0]
+        m.set_buttons(set())
+        m.set_buttons({3})
+        self.assertEqual(old.intercept(mh.OTHER_DOWN, 3), 3)
+        self.assertIsNone(self.listeners[1].intercept(mh.OTHER_DOWN, 3))
+        self.assertTrue(_wait_until(lambda: self.pressed))
+        self.assertEqual(self.pressed, [mh.MouseButton(3)])
+
+    def test_tap_disabled_event_rechecks_at_once(self):
+        m = self.make()
+        m.set_buttons({3})
+        self.listeners[0].enabled = False
+        self.assertEqual(self.listeners[0].intercept(mh.TAP_DISABLED[0], "ev"), "ev")
+        self.assertTrue(_wait_until(lambda: self.listeners[0].reenabled == 1))
+
+    def test_callback_error_keeps_dispatcher_running(self):
+        m = self.make()
+
+        def boom(key):
+            raise RuntimeError("boom")
+
+        m._on_press = boom
+        m.set_buttons({3})
+        m._intercept(mh.OTHER_DOWN, 3)
+        m._intercept(mh.OTHER_UP, 3)
+        self.assertTrue(_wait_until(lambda: self.released))
+        self.assertTrue(any("boom" in s for s in self.logs))
 
 
 class TestButtonIsDown(unittest.TestCase):

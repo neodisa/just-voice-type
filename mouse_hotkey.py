@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import queue
 import threading
+import time
 from dataclasses import dataclass
 from typing import Callable, Optional
 
@@ -34,6 +35,10 @@ OTHER_DRAGGED = 27  # kCGEventOtherMouseDragged
 
 # как часто (в простое) проверять, не выключил ли macOS наш event tap
 TAP_CHECK_SEC = 2.0
+# служебные события, которыми macOS сообщает, что выключил наш tap
+TAP_DISABLED = (0xFFFFFFFE, 0xFFFFFFFF)  # kCGEventTapDisabledByTimeout / ByUserInput
+# сколько ждать, пока поток слушателя создаст tap (или не сможет)
+LISTENER_START_SEC = 1.0
 
 
 def parse(name: str) -> Optional[MouseButton]:
@@ -122,7 +127,8 @@ class MouseHotkeys:
     Event tap создаётся только пока назначена хотя бы одна кнопка. Сам
     перехватчик работает внутри системного tap и обязан вернуться сразу:
     он лишь решает судьбу события и кладёт действие в очередь, а колбэки
-    зовёт отдельный поток `mouse-hotkey`."""
+    зовёт отдельный поток `mouse-hotkey`. `enabled` вызывается внутри системного
+    tap и должен быть мгновенным (без блокировок)."""
 
     def __init__(
         self,
@@ -141,6 +147,8 @@ class MouseHotkeys:
         self._read_button = button_reader or _event_button_number
         self._buttons = frozenset()
         self._listener = None
+        # кнопки, чьё нажатие мы поглотили и ждём отпускания (поток tap)
+        self._held: "set[int]" = set()
         self._lock = threading.Lock()
         self._queue: "queue.Queue" = queue.Queue()
         threading.Thread(target=self._dispatch, name="mouse-hotkey", daemon=True).start()
@@ -154,41 +162,95 @@ class MouseHotkeys:
         return self._listener is not None
 
     def set_buttons(self, numbers) -> None:
-        """Назначить кнопки; пустой набор снимает перехват мыши совсем."""
+        """Назначить кнопки; пустой набор снимает перехват мыши совсем.
+        Умерший слушатель (tap не создался, поток упал) заменяется новым."""
         new = frozenset(numbers)
         with self._lock:
             self._buttons = new
-            if new and self._listener is None:
-                try:
-                    lst = self._listener_factory(self._intercept)
-                    lst.start()
-                    self._listener = lst
-                    self._log(f"[mouse] listening for buttons {sorted(new)}")
-                except Exception as e:
-                    self._listener = None
-                    self._log(f"[!] mouse hotkey listener failed: {e}")
-            elif not new and self._listener is not None:
-                try:
-                    self._listener.stop()
-                except Exception:
-                    pass
+            if self._listener is not None and not self._alive(self._listener):
                 self._listener = None
+            if new and self._listener is None:
+                self._listener = self._start_listener()
+                if self._listener is not None:
+                    self._log(f"[mouse] listening for buttons {sorted(new)}")
+            elif not new and self._listener is not None:
+                self._stop_listener()
                 self._log("[mouse] listener stopped")
+
+    @staticmethod
+    def _alive(lst) -> bool:
+        is_alive = getattr(lst, "is_alive", None)
+        return True if is_alive is None else bool(is_alive())
+
+    def _start_listener(self):
+        """Запустить слушатель; None — если tap не создался."""
+        box = {}
+
+        def intercept(event_type, event):
+            # события tap, который уже заменён и ещё не остановился, пропускаем:
+            # иначе одно нажатие пришло бы дважды
+            if self._listener is not box.get("lst"):
+                return event
+            return self._intercept(event_type, event)
+
+        try:
+            lst = self._listener_factory(intercept)
+            box["lst"] = lst
+            lst.start()
+        except Exception as e:
+            self._log(f"[!] mouse hotkey listener failed: {e}")
+            return None
+        if not hasattr(lst, "tap"):
+            return lst  # слушатель без tap (подставной в тестах)
+        deadline = time.monotonic() + LISTENER_START_SEC
+        while lst.tap is None and self._alive(lst) and time.monotonic() < deadline:
+            time.sleep(0.01)
+        if lst.tap is None:
+            self._log("[!] mouse hotkey: no event tap (Accessibility not granted?)")
+            try:
+                lst.stop()
+            except Exception:
+                pass
+            return None
+        return lst
+
+    def _stop_listener(self) -> None:
+        lst, self._listener = self._listener, None
+        try:
+            lst.stop()
+        except Exception:
+            pass
+        # кнопку держали, когда перехват сняли: её отпускание до нас уже не
+        # дойдёт — отпускаем сами, чтобы удержание не залипло
+        for number in sorted(self._held):
+            self._queue.put(("release", number))
+        self._held.clear()
 
     def stop(self) -> None:
         self.set_buttons(())
 
     def _intercept(self, event_type, event):
         """Внутри системного event tap: None — поглотить, event — пропустить.
-        Любая ошибка пропускает событие: баг не должен ломать мышь."""
+        Отпускание идёт парой к нажатию: поглощаем его, только если поглотили
+        нажатие, и тогда отдаём release при любых настройках. Любая ошибка
+        пропускает событие: баг не должен ломать мышь."""
         try:
+            if event_type in TAP_DISABLED:
+                self._queue.put(("recheck", 0))
+                return event
             if event_type not in (OTHER_DOWN, OTHER_UP):
                 return event
-            action = decide(
-                event_type, self._read_button(event), self._buttons, bool(self._enabled())
-            )
+            number = self._read_button(event)
+            if event_type == OTHER_UP:
+                if number in self._held:
+                    self._held.discard(number)
+                    self._queue.put(("release", number))
+                    return None
+                return event
+            action = decide(event_type, number, self._buttons, bool(self._enabled()))
             if action is None:
                 return event
+            self._held.add(number)
             self._queue.put(action)
             return None
         except Exception:
@@ -201,11 +263,17 @@ class MouseHotkeys:
             except queue.Empty:
                 self._check_tap()
                 continue
-            callback = self._on_press if kind == "press" else self._on_release
             try:
+                if kind == "recheck":
+                    self._check_tap()
+                    continue
+                callback = self._on_press if kind == "press" else self._on_release
                 callback(MouseButton(number))
             except Exception as e:
-                self._log(f"[!] mouse hotkey: {e}")
+                try:
+                    self._log(f"[!] mouse hotkey: {e}")
+                except Exception:
+                    pass
 
     def _check_tap(self) -> None:
         ensure = getattr(self._listener, "ensure_enabled", None)
