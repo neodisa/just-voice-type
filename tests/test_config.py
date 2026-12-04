@@ -25,6 +25,18 @@ class TestConfig(unittest.TestCase):
         cfg["hotkey"] = "mutated"
         self.assertNotEqual(config.DEFAULTS["hotkey"], "mutated")
 
+    def test_mouse_hotkeys_roundtrip(self):
+        config.save({"hotkey": "mouse4", "call_hotkey": "mouse5"})
+        cfg = config.load()
+        self.assertEqual(cfg["hotkey"], "mouse4")
+        self.assertEqual(cfg["call_hotkey"], "mouse5")
+
+    def test_equal_mouse_keys_are_separated(self):
+        config.save({"hotkey": "mouse4", "call_hotkey": "mouse4"})
+        cfg = config.load()
+        self.assertEqual(cfg["hotkey"], "mouse4")
+        self.assertNotEqual(cfg["call_hotkey"], "mouse4")
+
     def test_save_then_load_roundtrip(self):
         config.save(
             {"favorite_languages": ["en", "de"], "active_language": "de", "hotkey": "f19"}
