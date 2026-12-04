@@ -215,6 +215,16 @@ class TestDropEcho(unittest.TestCase):
         marker = self.P(10.0, 10.0, None, "да")
         self.assertEqual(calls.drop_echo([sys_p, marker]), [sys_p, marker])
 
+    def test_short_reply_during_long_system_phrase_kept(self):
+        sys_p = self.P(0.0, 5.0, "system", "Ну так, це правильно")
+        mic_p = self.P(1.0, 2.0, "mic", "Так")
+        self.assertEqual(calls.drop_echo([sys_p, mic_p]), [sys_p, mic_p])
+
+    def test_scattered_common_words_are_not_echo(self):
+        sys_p = self.P(0.0, 5.0, "system", "Да, я тоже думаю, что так лучше")
+        mic_p = self.P(1.0, 3.0, "mic", "Да я думаю так")
+        self.assertEqual(calls.drop_echo([sys_p, mic_p]), [sys_p, mic_p])
+
     def test_coverage_ignores_case_and_punctuation(self):
         self.assertEqual(calls.echo_coverage("Да, конечно!", "да конечно"), 1.0)
         self.assertEqual(calls.echo_coverage("", "да"), 0.0)
@@ -242,6 +252,11 @@ class TestMergeTurns(unittest.TestCase):
             self.P(2.5, 3.0, "mic", "c"),
         ]
         self.assertEqual(calls.merge_turns(ps), ps)
+
+    def test_long_monologue_is_split_into_minute_turns(self):
+        ps = [self.P(float(t), float(t) + 4.0, "mic", f"фраза {t}") for t in range(0, 130, 5)]
+        got = calls.merge_turns(ps)
+        self.assertEqual([p.start for p in got], [0.0, 60.0, 120.0])
 
     def test_unlabeled_never_merged(self):
         ps = [self.P(0.0, 20.0, None, "a"), self.P(20.0, 40.0, None, "b")]

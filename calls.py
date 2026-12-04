@@ -41,9 +41,15 @@ class Phrase(NamedTuple):
 # времени (± окно) совпадает с фразой собеседника и почти дословно её повторяет
 ECHO_WINDOW_SEC = 1.5
 ECHO_THRESHOLD = 0.6
+# совпадение считается только кусками от двух слов подряд: эхо повторяет
+# фразу собеседника сплошняком, а разрозненные частые слова («да», «так»,
+# «я») — нет; иначе тонули бы короткие ответы «Я» поверх речи собеседника
+ECHO_MIN_RUN = 2
 _WORD_RE = re.compile(r"\w+")
 # подряд идущие фразы одной стороны с паузой меньше этой — одна реплика
 TURN_GAP_SEC = 10.0
+# длинный монолог режется на реплики не длиннее минуты — у каждой своя метка
+TURN_MAX_SEC = 60.0
 
 
 def calls_dir() -> str:
@@ -130,6 +136,7 @@ def _words(text: str) -> "list[str]":
 
 def echo_coverage(mic_text: str, system_text: str) -> float:
     """Доля слов фразы микрофона, найденных (по порядку) в тексте собеседника.
+    Считаются только совпадающие куски от ECHO_MIN_RUN слов подряд.
 
     Не симметричная похожесть: дорожки режутся на фразы по-разному, и эхо
     бывает куском длинной фразы собеседника или захватывает две его фразы."""
@@ -137,7 +144,7 @@ def echo_coverage(mic_text: str, system_text: str) -> float:
     if not mic_words:
         return 0.0
     sm = difflib.SequenceMatcher(None, mic_words, _words(system_text), autojunk=False)
-    matched = sum(block.size for block in sm.get_matching_blocks())
+    matched = sum(b.size for b in sm.get_matching_blocks() if b.size >= ECHO_MIN_RUN)
     return matched / len(mic_words)
 
 
@@ -166,8 +173,11 @@ def drop_echo(
     return out
 
 
-def merge_turns(phrases: "list[Phrase]", max_gap: float = TURN_GAP_SEC) -> "list[Phrase]":
-    """Склеить подряд идущие фразы одной стороны в одну реплику.
+def merge_turns(
+    phrases: "list[Phrase]", max_gap: float = TURN_GAP_SEC, max_len: float = TURN_MAX_SEC
+) -> "list[Phrase]":
+    """Склеить подряд идущие фразы одной стороны в одну реплику
+    (не длиннее `max_len` секунд от начала реплики).
 
     Фразы без стороны (метки пропуска, звонок без подписей) не склеиваются
     и обрывают реплику."""
@@ -179,6 +189,7 @@ def merge_turns(phrases: "list[Phrase]", max_gap: float = TURN_GAP_SEC) -> "list
             and p.side is not None
             and p.side == prev.side
             and p.start - prev.end < max_gap
+            and p.start - prev.start < max_len
         ):
             out[-1] = Phrase(prev.start, max(prev.end, p.end), prev.side, f"{prev.text} {p.text}")
         else:
