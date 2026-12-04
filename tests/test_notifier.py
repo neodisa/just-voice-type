@@ -208,8 +208,24 @@ class TestAuthStatus(unittest.TestCase):
 
         n = notifier.Notifier(log=lambda s: None)
         n.use_center(Broken())
+        n.auth_status = "granted"
         n.refresh_auth()
-        self.assertEqual(n.auth_status, "unknown")
+        self.assertEqual(n.auth_status, "granted")
+
+    def test_a_failing_status_read_in_the_callback_keeps_the_value(self):
+        class Settings:
+            def authorizationStatus(self):
+                raise RuntimeError("x")
+
+        class Center:
+            def getNotificationSettingsWithCompletionHandler_(self, handler):
+                handler(Settings())
+
+        n = notifier.Notifier(log=lambda s: None)
+        n.use_center(Center())
+        n.auth_status = "granted"
+        n.refresh_auth()
+        self.assertEqual(n.auth_status, "granted")
 
 
 if __name__ == "__main__":

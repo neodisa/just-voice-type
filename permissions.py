@@ -62,7 +62,10 @@ def restart_command(pid: int, app_path: Optional[str], argv: Sequence[str]) -> "
     """Команда, которая дождётся выхода процесса `pid` и запустит приложение
     заново. Ждать обязательно: лаунчер бандла выходит сразу, если старая
     копия ещё жива (защита от двух экземпляров)."""
-    wait = f"while /bin/kill -0 {int(pid)} 2>/dev/null; do /bin/sleep 0.2; done; "
+    # не дольше ~10 с: зависший старый процесс не должен навсегда оставить
+    # приложение незапущенным
+    wait = (f"i=0; while /bin/kill -0 {int(pid)} 2>/dev/null && [ $i -lt 50 ]; "
+            "do /bin/sleep 0.2; i=$((i+1)); done; ")
     if app_path:
         target = f"/usr/bin/open -a {shlex.quote(app_path)}"
     else:
@@ -180,9 +183,15 @@ def request(
         log(f"[perm] unknown permission: {pid}")
         return
     try:
-        if pid == "microphone" and mic() == 0:
-            ask_mic()  # ещё не спрашивали — хватит системного диалога
-            return
+        if pid == "microphone":
+            try:
+                never_asked = mic() == 0
+            except Exception as e:
+                log(f"[perm] microphone status read failed: {type(e).__name__}: {e}")
+                never_asked = False  # считаем «уже спрашивали» — открываем панель
+            if never_asked:
+                ask_mic()  # ещё не спрашивали — хватит системного диалога
+                return
         if pid in askers:
             askers[pid]()
         open_url(pane_url(pid, bundle_id))
@@ -201,20 +210,25 @@ def relaunch_now(
     argv: Optional[Sequence[str]] = None,
     spawn: Optional[Callable[[list], object]] = None,
     exit: Callable[[int], object] = os._exit,
+    exists: Callable[[str], bool] = os.path.exists,
     log: Callable[[str], None] = print,
 ) -> bool:
     """Запустить ждущую команду и выйти. False — запустить не удалось,
-    приложение продолжает работать."""
-    if app_path is _AUTO:
-        import login_item
-
-        app_path = login_item.app_bundle_path()
-    pid = os.getpid() if pid is None else pid
-    argv = [sys.executable, *list(sys.orig_argv)[1:]] if argv is None else list(argv)
-    cmd = restart_command(pid, app_path, argv)
-    spawn = spawn or (lambda c: subprocess.Popen(c, start_new_session=True))
+    приложение продолжает работать. Никогда не бросает."""
     try:
-        spawn(cmd)
+        if app_path is _AUTO:
+            import login_item
+
+            app_path = login_item.app_bundle_path()
+        if app_path and not exists(app_path):
+            # бандл перенесли или удалили: `open -a` в отдельной оболочке
+            # упал бы уже после нашего выхода
+            log(f"[perm] relaunch: app not found at {app_path}")
+            return False
+        pid = os.getpid() if pid is None else pid
+        argv = [sys.executable, *list(sys.orig_argv)[1:]] if argv is None else list(argv)
+        cmd = restart_command(pid, app_path, argv)
+        (spawn or (lambda c: subprocess.Popen(c, start_new_session=True)))(cmd)
     except Exception as e:
         log(f"[perm] relaunch failed: {type(e).__name__}: {e}")
         return False

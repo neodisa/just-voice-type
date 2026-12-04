@@ -1,4 +1,7 @@
+import shlex
+import subprocess
 import unittest
+from unittest import mock
 
 import permissions as P
 
@@ -61,6 +64,19 @@ class TestPure(unittest.TestCase):
         cmd = P.restart_command(7, None, ["/venv/bin/python", "voice_type.py", "--hotkey", "f13"])
         self.assertTrue(cmd[2].endswith("exec /venv/bin/python voice_type.py --hotkey f13"))
 
+    def test_restart_command_caps_the_wait(self):
+        cmd = P.restart_command(4242, None, ["/py"])
+        self.assertIn("-lt 50", cmd[2])
+
+    def test_restart_command_quoting_round_trips_through_a_shell_split(self):
+        path = "/Apps/It's $HOME; x.app"
+        cmd = P.restart_command(1, path, ["/py"])
+        self.assertEqual(shlex.split(cmd[2].split("exec ", 1)[1]),
+                         ["/usr/bin/open", "-a", path])
+        argv = ["/py thon", "a b", "it's", "$X;y"]
+        cmd = P.restart_command(1, None, argv)
+        self.assertEqual(shlex.split(cmd[2].split("exec ", 1)[1]), argv)
+
 
 def boom():
     raise RuntimeError("no pyobjc")
@@ -86,6 +102,12 @@ class TestCheckAll(unittest.TestCase):
     def test_notifications_value_passes_through_or_becomes_unknown(self):
         self.assertEqual(self.check(notifications=M)["notifications"], M)
         self.assertEqual(self.check(notifications="weird")["notifications"], U)
+
+    def test_real_natives_smoke(self):
+        # только preflight/status-вызовы — диалогов не показывают
+        s = P.check_all()
+        self.assertEqual(list(s), list(P.ORDER))
+        self.assertTrue(set(s.values()) <= {G, M, U})
 
 
 class TestRequest(unittest.TestCase):
@@ -132,12 +154,18 @@ class TestRequest(unittest.TestCase):
         self.assertEqual(self.opened, [])
         self.assertTrue(any("accessibility" in line for line in self.logs))
 
+    def test_microphone_status_read_failure_still_opens_the_pane(self):
+        self.request("microphone", mic=boom)
+        self.assertEqual((self.asked, self.opened), ([], [P.pane_url("microphone")]))
+        self.assertFalse(any("request microphone" in line for line in self.logs))
+
 
 class TestRelaunch(unittest.TestCase):
     def test_spawns_the_waiting_command_and_exits(self):
         spawned, exits = [], []
         ok = P.relaunch_now(app_path="/Applications/X.app", pid=11, argv=["/py"],
-                            spawn=spawned.append, exit=exits.append, log=lambda s: None)
+                            spawn=spawned.append, exit=exits.append, log=lambda s: None,
+                            exists=lambda p: True)
         self.assertTrue(ok)
         self.assertEqual(spawned, [P.restart_command(11, "/Applications/X.app", ["/py"])])
         self.assertEqual(exits, [0])
@@ -149,6 +177,31 @@ class TestRelaunch(unittest.TestCase):
         self.assertFalse(ok)
         self.assertEqual(exits, [])
         self.assertTrue(logs)
+
+    def test_building_the_command_failing_returns_false_and_does_not_exit(self):
+        exits, spawned, logs = [], [], []
+        ok = P.relaunch_now(app_path=None, pid="x", argv=["/py"], spawn=spawned.append,
+                            exit=exits.append, log=logs.append)
+        self.assertFalse(ok)
+        self.assertEqual((exits, spawned), ([], []))
+        self.assertTrue(any(l.startswith("[perm] relaunch failed") for l in logs))
+
+    def test_a_moved_or_trashed_bundle_keeps_running(self):
+        exits, spawned, logs = [], [], []
+        ok = P.relaunch_now(app_path="/gone/X.app", pid=11, argv=["/py"], spawn=spawned.append,
+                            exit=exits.append, log=logs.append, exists=lambda p: False)
+        self.assertFalse(ok)
+        self.assertEqual((exits, spawned), ([], []))
+        self.assertTrue(any("app not found at /gone/X.app" in l for l in logs))
+
+    def test_default_spawn_is_detached(self):
+        exits = []
+        with mock.patch.object(P.subprocess, "Popen") as popen:
+            ok = P.relaunch_now(app_path="/A/X.app", pid=11, argv=["/py"], exit=exits.append,
+                                log=lambda s: None, exists=lambda p: True)
+        self.assertTrue(ok)
+        self.assertEqual(exits, [0])
+        self.assertTrue(popen.call_args.kwargs.get("start_new_session"))
 
 
 if __name__ == "__main__":

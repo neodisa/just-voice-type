@@ -146,7 +146,8 @@ class Notifier:
 
     def refresh_auth(self) -> None:
         """Запросить статус разрешения на уведомления; ответ запишется в
-        auth_status. Без центра (не внутри бандла) остаётся unknown."""
+        auth_status. Без центра (не внутри бандла) остаётся unknown.
+        Ничего не делает, пока start() (или use_center) не подключил центр."""
         if self._center is None:
             return
 
