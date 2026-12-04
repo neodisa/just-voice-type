@@ -168,7 +168,7 @@ class MouseHotkeys:
         with self._lock:
             self._buttons = new
             if self._listener is not None and not self._alive(self._listener):
-                self._listener = None
+                self._stop_listener()
             if new and self._listener is None:
                 self._listener = self._start_listener()
                 if self._listener is not None:

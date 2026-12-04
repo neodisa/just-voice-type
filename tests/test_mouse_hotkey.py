@@ -260,6 +260,15 @@ class TestMouseHotkeys(unittest.TestCase):
         self.assertEqual(self.listeners[0].intercept(mh.TAP_DISABLED[0], "ev"), "ev")
         self.assertTrue(_wait_until(lambda: self.listeners[0].reenabled == 1))
 
+    def test_replacing_a_dead_listener_releases_a_held_button(self):
+        m = self.make()
+        m.set_buttons({3})
+        m._intercept(mh.OTHER_DOWN, 3)
+        self.listeners[0].alive = False
+        m.set_buttons({3})
+        self.assertTrue(_wait_until(lambda: self.released))
+        self.assertEqual(self.released, [mh.MouseButton(3)])
+
     def test_callback_error_keeps_dispatcher_running(self):
         m = self.make()
 
