@@ -1426,7 +1426,7 @@ def run_app(args):
     # не хватает. Без хелпера окна настроек — как раньше: диалоги сразу.
     perm_start = permissions.check_all()
     perm_ctx = {"start": perm_start, "now": dict(perm_start), "checked_at": time.time(),
-                "launch_done": False}
+                "launch_done": False, "auth_at": 0.0}
     _missing = permissions.missing_required(perm_start)
     if _missing:
         log(f"[!] missing permissions: {', '.join(_missing)}", err=True)
@@ -1832,7 +1832,9 @@ def run_app(args):
         if not force and now - perm_ctx["checked_at"] < every:
             return
         perm_ctx["checked_at"] = now
-        _notifier.refresh_auth()  # ответ придёт асинхронно, к следующему разу
+        if now - perm_ctx["auth_at"] >= 1.0:  # асинхронный запрос — не чаще раза в секунду
+            perm_ctx["auth_at"] = now
+            _notifier.refresh_auth()  # ответ придёт к следующему разу
         perm_ctx["now"] = permissions.check_all(_notifier.auth_status)
 
     def settings_view(snap):
@@ -2002,11 +2004,16 @@ def run_app(args):
             pid = a.get("id")
             app_path = login_item.app_bundle_path()
             bid = login_item.bundle_id(app_path) if app_path else None
-            permissions.request(pid, bundle_id=bid, log=log)
-            log(f"[perm] request: {pid}")
+            if isinstance(pid, str) and pid:
+                log(f"[perm] request: {pid}")
+                permissions.request(pid, bundle_id=bid, log=log)
             refresh_permissions(time.time(), force=True)
         elif name == "perm_restart":
-            if not permissions.relaunch_now(log=log):
+            if (state["value"] in ("recording", "transcribing")
+                    or call_state["value"] != "idle" or call_session["active"]):
+                log("[perm] restart refused: busy")
+                notify("Voice Type", i18n.t("notify.relaunch_busy"))
+            elif not permissions.relaunch_now(log=log):
                 notify("Voice Type", i18n.t("notify.relaunch_failed"))
         else:
             log(f"[settings] unknown action: {name}")
@@ -2319,11 +2326,17 @@ def run_app(args):
             # поменялось (запись, скачивание модели, новый звонок…)
             # разрешения: свежие статусы; на первом тике — открыть страницу,
             # если не хватает обязательного (один раз за запуск)
-            refresh_permissions(now)
-            if not perm_ctx["launch_done"]:
-                perm_ctx["launch_done"] = True
-                if permissions.should_open_at_launch(perm_ctx["now"]) and settings_bridge_obj.available():
-                    open_settings("permissions")
+            try:
+                refresh_permissions(now)
+                if not perm_ctx["launch_done"]:
+                    perm_ctx["launch_done"] = True
+                    if permissions.should_open_at_launch(perm_ctx["now"]) and settings_bridge_obj.available():
+                        open_settings("permissions")
+            except Exception as e:
+                key = f"{type(e).__name__}: {e}"
+                if key not in watchdog_errors:
+                    watchdog_errors.add(key)
+                    log(f"[!] permissions tick: {key}", err=True)
             snap = self._snapshot(now)
             for msg in settings_bridge_obj.poll():
                 try:
