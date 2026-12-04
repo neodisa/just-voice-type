@@ -107,7 +107,10 @@ side missing from `labels`, gets no label.
   `[start - window, end + window]` overlaps the mic phrase's `[start, end]`;
 - join their words and compute **coverage**: the share of the mic phrase's
   words found in them, in order (`difflib.SequenceMatcher` over word lists,
-  sum of matching block sizes divided by the mic phrase's word count);
+  sum of matching block sizes divided by the mic phrase's word count). Only
+  runs of at least 2 consecutive words count (`ECHO_MIN_RUN`): echo repeats
+  the other party in one piece, while scattered common words («да», «так»,
+  «я») would otherwise drop a short real reply said over their speech;
 - words are lowercase `\w+` tokens, so punctuation and case do not matter;
 - coverage `>= threshold` drops the mic phrase. Everything else is kept.
 
@@ -117,7 +120,10 @@ spans two of them.
 
 `merge_turns(phrases, max_gap=10.0) -> list[Phrase]`: a phrase is glued to
 the previous one when both have the same non-`None` side and
-`next.start - prev.end < max_gap`. The merged phrase keeps the first `start`,
+`next.start - prev.end < max_gap`, and the turn is younger than a minute
+(`next.start - turn.start < max_len`, `TURN_MAX_SEC = 60`), so a long
+monologue becomes several lines, each with its own timestamp. The merged
+phrase keeps the first `start`,
 the larger `end`, and texts joined with a space. Phrases with `side=None`
 (gap markers, unlabeled calls) are never merged and end a turn.
 
@@ -170,8 +176,9 @@ its count.
   its side. The call is never lost because of labeling.
 - Both people talking at once through the speakers: the mic phrase mixes both
   voices, coverage stays low, and it is kept with the label «Я».
-- A short identical reply said by both at the same moment («да») can be
-  dropped as echo. Accepted.
+- A one-word echo («Да.» from the speakers) is not removed, because a single
+  word is never a run of 2+ words; it may appear twice. Accepted: a doubled
+  «да» is better than losing the user's own short replies.
 - On headphones there are no matching system phrases, so `drop_echo` changes
   nothing.
 
