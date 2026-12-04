@@ -40,22 +40,39 @@ private struct PermissionRowView: View {
     let row: PermissionRow
 
     var body: some View {
-        HStack(alignment: .center, spacing: 0) {
-            mark
-                .font(.system(size: 12, weight: .semibold))
-                .frame(width: 16)
-                .padding(.leading, 14)
-                .accessibilityLabel(store.s("perm.status.\(row.status)"))
-            SettingRow(label: store.s("perm.\(row.id)"), caption: store.s("perm.\(row.id).hint")) {
-                if let b = row.button {
-                    ConsoleButton(title: store.s(b == "allow" ? "perm.allow" : "perm.open"),
-                                  icon: b == "open" ? "arrow.up.right" : nil,
-                                  kind: row.primary ? .primary : .normal) {
-                        store.action("perm_request", ["id": row.id])
-                    }
+        let title = store.s("perm.\(row.id)")
+        let caption = store.s("perm.\(row.id).hint")
+        let status = store.s("perm.status.\(row.status)")
+        HStack(alignment: .center, spacing: 20) {
+            // Mark + title + caption read as one VoiceOver element.
+            HStack(alignment: .center, spacing: 14) {
+                mark
+                    .font(.system(size: 12, weight: .semibold))
+                    .frame(width: 16)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(title).foregroundColor(T.ink).type(.ui, 13.5)
+                        .fixedSize(horizontal: false, vertical: true)
+                    CaptionText(text: caption).padding(.top, 2)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(title), \(caption), \(status)")
+            if let b = row.button {
+                let btnTitle = store.s(b == "allow" ? "perm.allow" : "perm.open")
+                ConsoleButton(title: btnTitle,
+                              icon: b == "open" ? "arrow.up.right" : nil,
+                              kind: row.primary ? .primary : .normal) {
+                    store.action("perm_request", ["id": row.id])
+                }
+                .accessibilityLabel("\(btnTitle) — \(title)")
             }
         }
+        .padding(.leading, 14)
+        .padding(.trailing, 14)
+        .padding(.vertical, 12)
     }
 
     @ViewBuilder private var mark: some View {

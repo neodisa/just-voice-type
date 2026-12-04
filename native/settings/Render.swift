@@ -33,7 +33,7 @@ enum Renderer {
             Variant(name: "terms-edit", section: .terms, editTerm: 1),
             Variant(name: "terms-add", section: .terms, addTerm: ""),
         ]
-        for base in ["general", "recognition", "calls", "calls-expanded", "terms", "about"] {
+        for base in ["general", "recognition", "calls", "calls-expanded", "terms", "about", "permissions"] {
             if var f = v.first(where: { $0.name == base }) {
                 f = Variant(name: base + "-full", section: f.section, callsExpanded: f.callsExpanded, full: true)
                 v.append(f)
