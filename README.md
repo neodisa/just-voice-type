@@ -17,6 +17,7 @@ Hold Right Option and speak, or **double-tap** it for hands-free — your text i
 - 🎙 **Menubar icon** with live status — monochrome SF Symbols that follow the light/dark menu bar, live red level bars while recording, a red phone + timer during a call; fixed width, so neighbouring icons don't jump. The first menu line spells out the state (*Ready · hold right ⌥*, *Recording · 0:07*, *Downloading model…*).
 - 🧭 **Short menu, full settings window** — the menu keeps what you use while working: **Record call**, your **three latest calls** (click copies the transcript, hold ⌥ to open the file), **Copy last dictation**, **Dictation history**, **Add term…**, pause, **Settings… ⌘,**. Everything you set once lives in the [Settings window](#settings-window).
 - ⌨️ **Push-to-talk** on any system key or a mouse side button — switch it in **Settings → General** (Right Option, Left Option, Fn, Cmd, Ctrl, Shift, F13–F19, mouse **Back** / **Forward**), applied instantly, no restart. An assigned mouse button no longer navigates Back/Forward while Voice Type is on; pause the app and it works as usual.
+- 🔐 **Permissions page** — **Settings → Permissions** lists Microphone, Input Monitoring, Accessibility, Notifications and System audio with a live ✓/✕ and one button each: it shows the system dialog or opens the exact System Settings page. It opens by itself at launch while something required is missing — handy after every update, when macOS asks again — and offers **Restart Voice Type** once the hotkey permissions are on.
 - 🙌 **Hands-free mode** — **double-tap** the hotkey and it keeps listening with the key released; **tap once** to stop. No need to hold the key through a long monologue. The menubar icon gets an ∞ badge while it's on. (Auto-stops after 5 min as a safety net.)
 - 🌊 **Streaming transcription** — while you're still talking, long dictations are transcribed in the background in ~20s chunks, sliced at pauses so words aren't cut. By the time you stop there's almost nothing left to wait for — no more minute-long "frozen" transcribe on long recordings, and no runaway Whisper repetition loops.
 - 🧠 **On-device ASR** — default `parakeet-tdt-0.6b-v3` (NVIDIA Parakeet via MLX): ~10× faster than Whisper, multilingual incl. RU/UK/EN, auto-detects language. Whisper `large-v3` is one click away in **Settings → Recognition** when you want maximum accuracy. Falls back to `faster-whisper` on CPU. Models warm up in the background at startup, so the first dictation is as fast as the rest.
@@ -138,10 +139,10 @@ The easiest way: grab `JustVoiceType-<version>-arm64.dmg` from [Releases](https:
 
 1. Open the DMG and drag **Just Voice Type** to **Applications**.
 2. Launch it. The app is ad-hoc signed, not notarized (no Apple Developer ID), so the first launch is blocked: open **System Settings → Privacy & Security**, scroll down and click **Open Anyway** next to “Just Voice Type”. Or, in Terminal: `xattr -dr com.apple.quarantine "/Applications/Just Voice Type.app"`.
-3. Grant **Microphone**, **Accessibility** and **Input Monitoring** to *Just Voice Type* (see below), then quit it from the menubar and start it again. Allow notifications when asked — that's how the app tells you a model is downloading or a call is transcribed.
+3. On first launch Voice Type opens **Settings → Permissions**: click **Allow** on each row and switch *Just Voice Type* on in the page that opens, then click **Restart Voice Type**. Allow notifications when asked — that's how the app tells you a model is downloading or a call is transcribed.
 4. On first launch the speech model (~2.3 GB) downloads into `~/.cache/huggingface/` — a notification says so; dictation starts working when it finishes. After that the app runs fully offline.
 
-Don't run it together with a from-source copy: the launcher exits if another instance of `voice_type.py` is already running. Updating to a new DMG keeps settings and history (`~/.config/just-voice-type/`), but macOS asks for the permissions again.
+Don't run it together with a from-source copy: the launcher exits if another instance of `voice_type.py` is already running. Updating to a new DMG keeps settings and history (`~/.config/just-voice-type/`), but macOS asks for the permissions again — **Settings → Permissions** opens by itself and shows what is missing.
 
 ### Building the DMG
 
@@ -173,7 +174,7 @@ pip install -r requirements.txt
 - **Accessibility** ✓ — without this, `pynput` can't see Right Option
 - **Input Monitoring** ✓
 
-Grant them to the process you're launching from: *Just Voice Type* for the DMG, Terminal/iTerm while developing, or `~/just-voice-type/.venv/bin/python3` if you install the LaunchAgent.
+Grant them to the process you're launching from: *Just Voice Type* for the DMG, Terminal/iTerm while developing, or `~/just-voice-type/.venv/bin/python3` if you install the LaunchAgent. For the DMG, **Settings → Permissions** does this for you: a live ✓/✕ per permission and a button that opens the right page.
 
 After granting, **fully restart** Terminal (Cmd+Q, then reopen).
 
@@ -258,7 +259,7 @@ python3 voice_type.py --engine faster --model large-v3                # CPU fast
 | Symptom | What to try |
 |---|---|
 | No menubar icon | Check Bartender/HiddenBar isn't hiding it. |
-| Icon shows but the hotkey is dead | Accessibility / Input Monitoring not granted. Fully restart Terminal after granting. |
+| Icon shows but the hotkey is dead | Open **Settings → Permissions**: Input Monitoring and Accessibility must be ✓, then **Restart Voice Type**. Running from source: grant them to Terminal (or the launcher) and restart it. |
 | Mouse button assigned but nothing happens | A mouse utility (Logi Options+, SteerMouse, BetterTouchTool…) may turn side buttons into keystrokes before macOS sees them — set them back to plain Back/Forward there. Accessibility must be granted, as for the keyboard key. |
 | Capsule doesn't show up | Tkinter wasn't built into your system Python. Install Python via Homebrew or python.org. |
 | No sounds | Check **Settings → General → Sounds** isn't *No sounds*. The styles play `sounds/<style>/*.wav` through `afplay`; *macOS system sounds* need Tink/Pop in `/System/Library/Sounds/`. |
