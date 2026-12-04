@@ -42,6 +42,8 @@ class Phrase(NamedTuple):
 ECHO_WINDOW_SEC = 1.5
 ECHO_THRESHOLD = 0.6
 _WORD_RE = re.compile(r"\w+")
+# подряд идущие фразы одной стороны с паузой меньше этой — одна реплика
+TURN_GAP_SEC = 10.0
 
 
 def calls_dir() -> str:
@@ -164,17 +166,38 @@ def drop_echo(
     return out
 
 
-def assemble(entries: "list[tuple[float, str]]") -> str:
-    """Собрать транскрипт из реплик (ts, текст): отсортировать по времени
-    (стабильно — при равном ts порядок поступления сохраняется), выбросить
-    пустые, отформатировать построчно.
+def merge_turns(phrases: "list[Phrase]", max_gap: float = TURN_GAP_SEC) -> "list[Phrase]":
+    """Склеить подряд идущие фразы одной стороны в одну реплику.
 
-    Реплики двух дорожек звонка (микрофон и системный звук) распознаются
+    Фразы без стороны (метки пропуска, звонок без подписей) не склеиваются
+    и обрывают реплику."""
+    out: "list[Phrase]" = []
+    for p in phrases:
+        prev = out[-1] if out else None
+        if (
+            prev is not None
+            and p.side is not None
+            and p.side == prev.side
+            and p.start - prev.end < max_gap
+        ):
+            out[-1] = Phrase(prev.start, max(prev.end, p.end), prev.side, f"{prev.text} {p.text}")
+        else:
+            out.append(p)
+    return out
+
+
+def assemble(phrases: "list[Phrase]", labels: "Optional[dict[str, str]]" = None) -> str:
+    """Собрать транскрипт из фраз: выбросить пустые, отсортировать по времени
+    (стабильно — при равном start порядок поступления сохраняется), убрать
+    эхо собеседника из микрофона, склеить реплики, отформатировать построчно.
+
+    Фразы двух дорожек звонка (микрофон и системный звук) распознаются
     отдельно и приходят вперемешку, поэтому хронологию восстанавливаем здесь.
-    """
-    items = [(ts, txt) for ts, txt in entries if txt and txt.strip()]
-    items.sort(key=lambda it: it[0])
-    return "\n".join(format_line(ts, txt) for ts, txt in items)
+    Звонок без подписей (все фразы без стороны) собирается как раньше."""
+    items = [p for p in phrases if p.text and p.text.strip()]
+    items.sort(key=lambda p: p.start)
+    items = merge_turns(drop_echo(items))
+    return "\n".join(format_phrase(p, labels) for p in items)
 
 
 def append_chunk(path: str, text: str) -> None:
@@ -185,7 +208,7 @@ def append_chunk(path: str, text: str) -> None:
         return
     try:
         with open(path, "a", encoding="utf-8") as f:
-            f.write(text.strip() + " ")
+            f.write(text.strip() + "\n")
     except OSError as e:
         print(f"[!] call transcript append failed: {e}", file=sys.stderr)
 

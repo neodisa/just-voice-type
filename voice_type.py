@@ -2379,7 +2379,7 @@ def run_app(args):
             if marker is not None:
                 m_sid = job.get("sid")
                 m_ts = float(job.get("ts") or 0.0)
-                call_lines.setdefault(m_sid, []).append((m_ts, marker))
+                call_lines.setdefault(m_sid, []).append(calls.Phrase(m_ts, m_ts, None, marker))
                 calls.append_chunk(job.get("path"), calls.format_line(m_ts, marker))
                 continue
             audio = job.get("audio")
@@ -2421,7 +2421,7 @@ def run_app(args):
                             # у звонка реплики двух дорожек приходят вперемешку —
                             # храним с меткой времени и сортируем при финализации
                             ts = float(job.get("ts") or 0.0)
-                            call_lines.setdefault(sid, []).append((ts, text))
+                            call_lines.setdefault(sid, []).append(calls.Phrase(ts, ts, None, text))
                             side = job.get("side", "?")
                             log(f"[·] ({dt:.1f}s) {tag} [{side} @{calls.format_timestamp(ts)}]: {text}")
                             calls.append_chunk(job.get("path"), calls.format_line(ts, text))

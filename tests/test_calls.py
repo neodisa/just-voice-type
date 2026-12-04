@@ -118,6 +118,13 @@ class TestTranscriptFiles(unittest.TestCase):
         with open(path, encoding="utf-8") as f:
             self.assertEqual(f.read(), "")
 
+    def test_append_chunk_writes_one_line_per_call(self):
+        path = calls.start_transcript(0.0)
+        calls.append_chunk(path, "[00:00] Я: первая")
+        calls.append_chunk(path, "[00:05] Собеседник: вторая")
+        with open(path, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "[00:00] Я: первая\n[00:05] Собеседник: вторая\n")
+
     def test_finalize_overwrites_with_final_text(self):
         path = calls.start_transcript(0.0)
         calls.append_chunk(path, "черновой кусок")
@@ -211,6 +218,69 @@ class TestDropEcho(unittest.TestCase):
     def test_coverage_ignores_case_and_punctuation(self):
         self.assertEqual(calls.echo_coverage("Да, конечно!", "да конечно"), 1.0)
         self.assertEqual(calls.echo_coverage("", "да"), 0.0)
+
+
+class TestMergeTurns(unittest.TestCase):
+    P = calls.Phrase
+
+    def test_same_side_within_gap_merged(self):
+        got = calls.merge_turns(
+            [self.P(0.0, 2.0, "mic", "Привет."), self.P(3.0, 4.0, "mic", "Как дела?")]
+        )
+        self.assertEqual(got, [self.P(0.0, 4.0, "mic", "Привет. Как дела?")])
+
+    def test_gap_at_limit_not_merged(self):
+        got = calls.merge_turns(
+            [self.P(0.0, 2.0, "mic", "a"), self.P(12.0, 13.0, "mic", "b")]
+        )
+        self.assertEqual(len(got), 2)
+
+    def test_side_change_ends_turn(self):
+        ps = [
+            self.P(0.0, 1.0, "mic", "a"),
+            self.P(1.5, 2.0, "system", "b"),
+            self.P(2.5, 3.0, "mic", "c"),
+        ]
+        self.assertEqual(calls.merge_turns(ps), ps)
+
+    def test_unlabeled_never_merged(self):
+        ps = [self.P(0.0, 20.0, None, "a"), self.P(20.0, 40.0, None, "b")]
+        self.assertEqual(calls.merge_turns(ps), ps)
+
+
+class TestAssemble(unittest.TestCase):
+    P = calls.Phrase
+    LABELS = {"mic": "Я", "system": "Собеседник"}
+
+    def test_two_sides_become_a_dialogue(self):
+        ps = [
+            self.P(5.0, 8.0, "system", "Да, отлично."),
+            self.P(3.0, 4.5, "mic", "Привет, слышно меня?"),
+            self.P(8.2, 11.0, "system", "Давай начнём с макетов."),
+            self.P(8.5, 11.0, "mic", "давай начнём с макетов"),  # эхо
+            self.P(14.0, 16.0, "mic", "Хорошо, открываю файл."),
+        ]
+        self.assertEqual(
+            calls.assemble(ps, self.LABELS),
+            "[00:03] Я: Привет, слышно меня?\n"
+            "[00:05] Собеседник: Да, отлично. Давай начнём с макетов.\n"
+            "[00:14] Я: Хорошо, открываю файл.",
+        )
+
+    def test_unlabeled_call_matches_old_format(self):
+        ps = [
+            self.P(20.0, 40.0, None, "второй  кусок"),
+            self.P(0.0, 20.0, None, "первый кусок"),
+        ]
+        self.assertEqual(calls.assemble(ps), "[00:00] первый кусок\n[00:20] второй кусок")
+
+    def test_blank_phrases_dropped_and_ties_keep_order(self):
+        ps = [
+            self.P(0.0, 1.0, None, "a"),
+            self.P(0.0, 0.0, None, "метка"),
+            self.P(1.0, 2.0, None, "  "),
+        ]
+        self.assertEqual(calls.assemble(ps), "[00:00] a\n[00:00] метка")
 
 
 if __name__ == "__main__":
