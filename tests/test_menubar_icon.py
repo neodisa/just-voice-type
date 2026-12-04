@@ -36,10 +36,10 @@ class TestBars(unittest.TestCase):
 
 class TestFrame(unittest.TestCase):
     def test_ready(self):
-        self.assertEqual(mi.frame(Snapshot()), mi.Frame(symbol="mic"))
+        self.assertEqual(mi.frame(Snapshot()), mi.Frame(symbol="jvt.mic"))
 
     def test_paused(self):
-        self.assertEqual(mi.frame(Snapshot(enabled=False)).symbol, "mic.slash")
+        self.assertEqual(mi.frame(Snapshot(enabled=False)).symbol, "jvt.mic.slash")
 
     def test_recording_is_red_bars(self):
         f = mi.frame(Snapshot(state="recording", level=0.2))
@@ -99,7 +99,7 @@ class TestFrame(unittest.TestCase):
         self.assertEqual(f.text, "")
 
     def test_stealth_without_a_call_changes_nothing(self):
-        self.assertEqual(mi.frame(Snapshot(stealth=True, enabled=False)).symbol, "mic.slash")
+        self.assertEqual(mi.frame(Snapshot(stealth=True, enabled=False)).symbol, "jvt.mic.slash")
 
     def test_peek_shows_the_hidden_call(self):
         f = mi.frame(Snapshot(call_state="recording", call_elapsed=761, stealth=True, peek=True))
@@ -177,7 +177,7 @@ class TestPermissionsStatus(unittest.TestCase):
             self.assertEqual(mi.kind(mi.Snapshot(perm_missing=True, **kw)), kind)
 
     def test_frame_for_permissions_is_the_normal_mic(self):
-        self.assertEqual(mi.frame(mi.Snapshot(perm_missing=True)).symbol, "mic")
+        self.assertEqual(mi.frame(mi.Snapshot(perm_missing=True)).symbol, "jvt.mic")
 
     def test_english(self):
         i18n.set_language("en")

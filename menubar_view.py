@@ -20,6 +20,7 @@ from AppKit import (
     NSMakeSize,
 )
 
+import menubar_glyphs
 import menubar_icon
 
 HEIGHT = 18.0
@@ -48,6 +49,8 @@ def _rgb(rgb, alpha: float = 1.0):
 
 
 def _symbol(name: str, pt: float, color=None):
+    if name in menubar_glyphs.GLYPHS:  # свой глиф: шаблон, цвет не нужен
+        return menubar_glyphs.image(name, pt)
     img = NSImage.imageWithSystemSymbolName_accessibilityDescription_(name, None)
     if img is None:
         return None

@@ -128,8 +128,8 @@ def frame(s: Snapshot) -> Frame:
     if k in ("loading_model", "downloading_model"):
         return Frame(symbol="arrow.down.circle", dim=_dim_phase(s.now))
     if k == "paused":
-        return Frame(symbol="mic.slash")
-    return Frame(symbol="mic")
+        return Frame(symbol="jvt.mic.slash")
+    return Frame(symbol="jvt.mic")
 
 
 _DOTS = {
