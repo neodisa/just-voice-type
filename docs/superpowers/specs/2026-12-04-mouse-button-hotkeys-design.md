@@ -65,6 +65,18 @@ Native part:
   listener (if not running) and swaps the set atomically; with an empty set it
   stops the listener. So no mouse event tap exists unless a mouse button is
   assigned.
+- A listener counts as running only if its tap was created. After `start()`
+  the code waits up to 1 s for the tap (never pynput's `wait()`, which has no
+  timeout); without a tap (no Accessibility) it logs, drops the listener and
+  tries again on the next `set_buttons`. A listener whose thread died is
+  replaced the same way.
+- Each listener gets its own intercept closure that passes events through
+  once that listener has been replaced, so a tap still shutting down cannot
+  deliver a press twice.
+- Press and release stay paired. A release is swallowed (and `on_release`
+  fired) only if its press was swallowed, whatever the settings are by then;
+  a release whose press went to the app passes through. When the listener is
+  torn down while a button is held, `on_release` is fired for it.
 - The intercept callback runs inside the system event tap and must return at
   once. It reads `kCGMouseEventButtonNumber`, calls `decide`, puts the action
   on a queue and returns `None` (swallow) or the event (pass through). Any
@@ -74,9 +86,10 @@ Native part:
   `on_press(MouseButton(n))` / `on_release(MouseButton(n))`.
 - A slow or stalled callback makes macOS disable the tap
   (`kCGEventTapDisabledByTimeout`). The listener subclass keeps the tap
-  reference from `_create_event_tap`; the dispatcher thread, whenever it has
-  been idle for 2 s, checks `CGEventTapIsEnabled` and re-enables the tap. The
-  re-enable is logged.
+  reference from `_create_event_tap`. macOS passes the disable event to the
+  callback, which asks the dispatcher to check at once; the dispatcher also
+  checks `CGEventTapIsEnabled` whenever it has been idle for 2 s, and
+  re-enables the tap. The re-enable is logged.
 - `button_is_down(number) -> bool | None`:
   `Quartz.CGEventSourceButtonState(kCGEventSourceStateHIDSystemState, n)`,
   `None` on any error.
