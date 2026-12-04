@@ -126,5 +126,48 @@ class TestTranscriptFiles(unittest.TestCase):
             self.assertEqual(f.read(), "итоговый чистый текст")
 
 
+class TestPhraseFormatting(unittest.TestCase):
+    def test_format_line_without_label(self):
+        self.assertEqual(calls.format_line(83, "  привет   мир "), "[01:23] привет мир")
+
+    def test_format_line_with_label(self):
+        self.assertEqual(calls.format_line(5, "Привет", "Я"), "[00:05] Я: Привет")
+
+    def test_format_phrase_uses_side_label(self):
+        p = calls.Phrase(5.0, 6.0, "system", "Да")
+        labels = {"mic": "Я", "system": "Собеседник"}
+        self.assertEqual(calls.format_phrase(p, labels), "[00:05] Собеседник: Да")
+
+    def test_format_phrase_without_labels_or_side(self):
+        labels = {"mic": "Я"}
+        self.assertEqual(
+            calls.format_phrase(calls.Phrase(5.0, 6.0, "mic", "Да"), None), "[00:05] Да"
+        )
+        self.assertEqual(
+            calls.format_phrase(calls.Phrase(5.0, 5.0, None, "метка"), labels),
+            "[00:05] метка",
+        )
+
+    def test_to_phrases_shifts_by_chunk_start_and_keeps_side(self):
+        raw = [(0.5, 1.5, " Привет "), (2.0, 3.0, "мир")]
+        got = calls.to_phrases(20.0, "mic", raw)
+        self.assertEqual(
+            got,
+            [
+                calls.Phrase(20.5, 21.5, "mic", "Привет"),
+                calls.Phrase(22.0, 23.0, "mic", "мир"),
+            ],
+        )
+
+    def test_to_phrases_drops_empty(self):
+        raw = [(0.0, 1.0, "  "), (1.0, 2.0, ""), (2.0, 3.0, "Да.")]
+        got = calls.to_phrases(0.0, "system", raw)
+        self.assertEqual([p.text for p in got], ["Да."])
+
+    def test_to_phrases_end_never_before_start(self):
+        got = calls.to_phrases(10.0, None, [(2.0, 1.0, "x")])
+        self.assertEqual(got[0].end, 12.0)
+
+
 if __name__ == "__main__":
     unittest.main()

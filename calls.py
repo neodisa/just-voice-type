@@ -10,12 +10,14 @@ length. Pure I/O + formatting helpers, no GUI deps — unit-testable.
 """
 from __future__ import annotations
 
+import difflib
 import json
 import os
+import re
 import sys
 import tempfile
 import time
-from typing import Any, Optional
+from typing import Any, NamedTuple, Optional
 
 import config
 
@@ -24,6 +26,15 @@ CALLS_FILE_NAME = "calls.json"
 MAX_ITEMS = 30
 MENU_ITEMS = 10
 LABEL_LEN = 60
+
+
+class Phrase(NamedTuple):
+    """Одна фраза звонка на общей шкале времени."""
+
+    start: float  # секунды от начала звонка
+    end: float
+    side: Optional[str]  # "mic" | "system" | None (метка или звонок без подписей)
+    text: str
 
 
 def calls_dir() -> str:
@@ -75,10 +86,33 @@ def format_timestamp(sec: "Optional[float]") -> str:
     return f"{m:02d}:{ss:02d}"
 
 
-def format_line(sec: "Optional[float]", text: str) -> str:
-    """Одна реплика транскрипта: «[MM:SS] текст» (пробелы схлопнуты)."""
+def format_line(sec: "Optional[float]", text: str, label: "Optional[str]" = None) -> str:
+    """Одна реплика транскрипта: «[MM:SS] текст» или «[MM:SS] Я: текст»
+    (пробелы схлопнуты)."""
     clean = " ".join((text or "").split())
+    if label:
+        return f"[{format_timestamp(sec)}] {label}: {clean}"
     return f"[{format_timestamp(sec)}] {clean}"
+
+
+def format_phrase(p: Phrase, labels: "Optional[dict[str, str]]" = None) -> str:
+    """Строка транскрипта для фразы; подпись — по стороне, если она есть в `labels`."""
+    label = labels.get(p.side) if labels and p.side else None
+    return format_line(p.start, p.text, label)
+
+
+def to_phrases(ts: float, side: "Optional[str]", raw) -> "list[Phrase]":
+    """(start, end, text) относительно начала куска → Phrase на шкале звонка.
+
+    `ts` — начало куска в звонке. Пустые фразы выбрасываются."""
+    out = []
+    for start, end, text in raw:
+        clean = " ".join((text or "").split())
+        if not clean:
+            continue
+        s = float(start)
+        out.append(Phrase(ts + s, ts + max(s, float(end)), side, clean))
+    return out
 
 
 def assemble(entries: "list[tuple[float, str]]") -> str:
