@@ -2,11 +2,13 @@ import threading
 import time
 import types
 import unittest
+import unittest.mock as um
 
 import numpy as np
 
 import calls
 import i18n
+import mouse_hotkey
 
 import voice_type
 
@@ -376,6 +378,36 @@ class TestCallLabels(unittest.TestCase):
         self.assertEqual(voice_type.call_labels(), {"mic": "Я", "system": "Собеседник"})
         i18n.set_language("en")
         self.assertEqual(voice_type.call_labels(), {"mic": "Me", "system": "Them"})
+
+
+class TestMouseHotkeyParsing(unittest.TestCase):
+    def test_mouse_names_parse_to_tokens(self):
+        self.assertEqual(voice_type.parse_hotkey("mouse4"), mouse_hotkey.MouseButton(3))
+        self.assertEqual(voice_type.parse_hotkey("mouse5"), mouse_hotkey.MouseButton(4))
+
+    def test_unknown_name_still_raises(self):
+        try:
+            with self.assertRaises(ValueError):
+                voice_type.parse_hotkey("mouse9")
+        except SystemExit:
+            self.skipTest("pynput not installed")
+
+
+class TestHotkeyIsDown(unittest.TestCase):
+    def test_mouse_button_polls_button_state(self):
+        with um.patch.object(mouse_hotkey, "button_is_down", lambda n: n == 3):
+            self.assertTrue(voice_type._hotkey_is_down(mouse_hotkey.MouseButton(3)))
+            self.assertFalse(voice_type._hotkey_is_down(mouse_hotkey.MouseButton(4)))
+
+    def test_keyboard_key_polls_key_state(self):
+        class FakeKey:
+            vk = 61
+
+        with um.patch.object(voice_type, "_key_is_down", lambda vk: vk == 61):
+            self.assertTrue(voice_type._hotkey_is_down(FakeKey()))
+
+    def test_key_without_keycode_is_unknown(self):
+        self.assertIsNone(voice_type._hotkey_is_down(object()))
 
 
 if __name__ == "__main__":

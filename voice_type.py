@@ -45,6 +45,7 @@ import login_item
 import menubar_icon
 import mic_recovery
 import mic_users
+import mouse_hotkey
 import model_cache
 import model_catalog
 import notifier
@@ -1294,6 +1295,9 @@ def deliver_text(
 
 
 def parse_hotkey(name: str):
+    mouse = mouse_hotkey.parse(name)
+    if mouse is not None:
+        return mouse  # mouse4 / mouse5 — токен кнопки мыши
     keyboard = _require("pynput.keyboard", "pynput").keyboard  # type: ignore
     name = name.lower().strip()
     aliases = {
@@ -1344,6 +1348,15 @@ def _key_is_down(vk: int) -> Optional[bool]:
         return bool(CGEventSourceKeyState(kCGEventSourceStateHIDSystemState, vk))
     except Exception:
         return None
+
+
+def _hotkey_is_down(key) -> Optional[bool]:
+    """Нажата ли сейчас клавиша или кнопка мыши хоткея (опрос HID).
+    None — проверить не удалось, тогда watchdog этой клавише не верит."""
+    if mouse_hotkey.is_mouse(key):
+        return mouse_hotkey.button_is_down(key.number)
+    vk = _hotkey_vk(key)
+    return _key_is_down(vk) if vk is not None else None
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -1489,7 +1502,7 @@ def run_app(args):
     # start_at — когда control_loop начал открывать микрофон (None — не
     # открывает): зависшее открытие = мёртвый CoreAudio, см. mic_recovery
     watchdog = {
-        "vk": None, "trusted": False, "misses": 0, "stop_at": None,
+        "key": None, "trusted": False, "misses": 0, "stop_at": None,
         "start_at": None,
     }
     # воркер распознаёт/доставляет текст — самоперезапуск его не прерывает
@@ -2288,7 +2301,7 @@ def run_app(args):
             """
             # 1) только в режиме удержания (ptt)
             if gr.mode == "ptt" and watchdog["trusted"]:
-                if _key_is_down(watchdog["vk"]) is False:
+                if _hotkey_is_down(watchdog["key"]) is False:
                     watchdog["misses"] += 1
                     if watchdog["misses"] >= 3:  # ~0.9с подряд «не нажата»
                         log(
@@ -3098,9 +3111,8 @@ def run_app(args):
                 # калибровка watchdog: сразу после реального нажатия Quartz
                 # обязан видеть клавишу нажатой — иначе опросу верить нельзя
                 # (например, fn) и watchdog для этой клавиши отключается
-                vk = _hotkey_vk(key) if key is not None else None
-                watchdog["vk"] = vk
-                watchdog["trusted"] = vk is not None and _key_is_down(vk) is True
+                watchdog["key"] = key
+                watchdog["trusted"] = key is not None and _hotkey_is_down(key) is True
                 watchdog["misses"] = 0
                 play_event("dictation_start")
                 ctrl.put("start")
