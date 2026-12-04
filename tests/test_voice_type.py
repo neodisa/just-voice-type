@@ -3,6 +3,11 @@ import time
 import types
 import unittest
 
+import numpy as np
+
+import calls
+import i18n
+
 import voice_type
 
 
@@ -307,6 +312,70 @@ class TestStreamTeardownAtExit(unittest.TestCase):
         t0 = time.time()
         self.assertTrue(voice_type._drain_stream_teardowns_at_exit(timeout=5.0))
         self.assertLess(time.time() - t0, 1.0)
+
+class _FakeCallTr:
+    def __init__(self, phrases=None, text="", fail=False):
+        self.phrases = phrases or []
+        self.text = text
+        self.fail = fail
+        self.used = []
+
+    def transcribe_phrases(self, audio, language=None, initial_prompt=None):
+        self.used.append("phrases")
+        if self.fail:
+            raise RuntimeError("boom")
+        return self.phrases
+
+    def transcribe(self, audio, language=None, initial_prompt=None):
+        self.used.append("text")
+        return self.text
+
+
+class TestTranscribeCallChunk(unittest.TestCase):
+    AUDIO = np.zeros(32000, dtype=np.float32)  # 2 s
+
+    def test_labeled_chunk_gives_sided_phrases_on_call_timeline(self):
+        tr = _FakeCallTr(phrases=[(0.5, 1.0, "Привет"), (1.2, 1.5, "Да.")])
+        got = voice_type.transcribe_call_chunk(tr, self.AUDIO, 40.0, "mic", True, "ru", None)
+        # короткое «Да.» внутри разговора — настоящая реплика, не мусор
+        self.assertEqual(
+            got,
+            [calls.Phrase(40.5, 41.0, "mic", "Привет"), calls.Phrase(41.2, 41.5, "mic", "Да.")],
+        )
+        self.assertEqual(tr.used, ["phrases"])
+
+    def test_labeled_hallucination_chunk_is_empty(self):
+        tr = _FakeCallTr(phrases=[(0.0, 1.0, "Thank you.")])
+        got = voice_type.transcribe_call_chunk(tr, self.AUDIO, 0.0, "system", True, None, None)
+        self.assertEqual(got, [])
+
+    def test_unlabeled_chunk_is_one_phrase_without_side(self):
+        tr = _FakeCallTr(text="весь кусок")
+        got = voice_type.transcribe_call_chunk(tr, self.AUDIO, 40.0, "mic", False, None, None)
+        self.assertEqual(got, [calls.Phrase(40.0, 42.0, None, "весь кусок")])
+        self.assertEqual(tr.used, ["text"])
+
+    def test_phrase_failure_falls_back_to_whole_chunk_with_side(self):
+        tr = _FakeCallTr(text="весь кусок", fail=True)
+        got = voice_type.transcribe_call_chunk(tr, self.AUDIO, 40.0, "system", True, None, None)
+        self.assertEqual(got, [calls.Phrase(40.0, 42.0, "system", "весь кусок")])
+
+    def test_hallucination_only_chunk_is_empty(self):
+        tr = _FakeCallTr(text="Thank you.")
+        got = voice_type.transcribe_call_chunk(tr, self.AUDIO, 0.0, "mic", False, None, None)
+        self.assertEqual(got, [])
+
+
+class TestCallLabels(unittest.TestCase):
+    def tearDown(self):
+        i18n.set_language("en")
+
+    def test_labels_follow_interface_language(self):
+        i18n.set_language("ru")
+        self.assertEqual(voice_type.call_labels(), {"mic": "Я", "system": "Собеседник"})
+        i18n.set_language("en")
+        self.assertEqual(voice_type.call_labels(), {"mic": "Me", "system": "Them"})
+
 
 if __name__ == "__main__":
     unittest.main()

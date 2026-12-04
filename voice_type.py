@@ -1001,6 +1001,42 @@ def transcriber_class_for(model_id: str, engine: str) -> type:
     return MLXTranscriber if engine == "mlx" else FasterWhisperTranscriber
 
 
+def call_labels() -> "dict[str, str]":
+    """Подписи сторон звонка на языке интерфейса."""
+    return {"mic": i18n.t("call.speaker.me"), "system": i18n.t("call.speaker.them")}
+
+
+def transcribe_call_chunk(
+    tr, audio, ts: float, side: str, labeled: bool,
+    language: Optional[str], initial_prompt: Optional[str],
+) -> "list[calls.Phrase]":
+    """Кусок звонка → фразы (calls.Phrase) на шкале звонка.
+
+    С авто-захватом (`labeled`) кусок делится на фразы по таймингам модели, и
+    каждая несёт сторону («mic» / «system») — из них собирается диалог. Если
+    тайминги не удались, весь кусок идёт одной фразой той же стороны: звонок
+    не теряется из-за подписей. Без авто-захвата стороны смешаны в одном
+    потоке — одна фраза на кусок, без стороны (как раньше).
+    """
+    raw = None
+    if labeled:
+        try:
+            raw = tr.transcribe_phrases(audio, language=language, initial_prompt=initial_prompt)
+        except Exception as e:
+            print(f"[!] call phrases failed ({e}); using the whole chunk", file=sys.stderr)
+    if raw is None:
+        text = tr.transcribe(audio, language=language, initial_prompt=initial_prompt)
+        raw = [(0.0, len(audio) / float(SAMPLE_RATE), text)]
+    phrases = calls.to_phrases(ts, side if labeled else None, raw)
+    # фильтр галлюцинаций — по всему куску, как раньше: по одной фразе он
+    # выкинул бы короткие настоящие ответы («Да.», «Ок») из диалога
+    whole = " ".join(p.text for p in phrases)
+    if whole and is_hallucination(whole):
+        print(f"[·] hallucination, skipping chunk: {whole!r}")
+        return []
+    return phrases
+
+
 # ──────────────────────────────────────────────────────────────────────────────
 # Вставка
 # ──────────────────────────────────────────────────────────────────────────────

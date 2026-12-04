@@ -64,6 +64,9 @@ STRINGS: "dict[str, dict[str, str]]" = {
         "notify.call_offer": "{app} использует микрофон. Записать звонок?",
         "notify.call_offer.press": "{app} использует микрофон. Нажмите {key}, чтобы записать звонок.",
         "call.other_app": "Другая программа",
+        # подписи сторон в транскрипте звонка
+        "call.speaker.me": "Я",
+        "call.speaker.them": "Собеседник",
         # плашка «записать звонок?» (offer_prompt.py)
         "offer.title": "{app} использует микрофон",
         "offer.body": "Записать звонок?",
@@ -307,6 +310,8 @@ STRINGS: "dict[str, dict[str, str]]" = {
         "notify.call_offer": "{app} is using the microphone. Record the call?",
         "notify.call_offer.press": "{app} is using the microphone. Press {key} to record the call.",
         "call.other_app": "Another app",
+        "call.speaker.me": "Me",
+        "call.speaker.them": "Them",
         "offer.title": "{app} is using the microphone",
         "offer.body": "Record the call?",
         "offer.body.autostop": "Record the call? Recording stops by itself when the call ends.",
