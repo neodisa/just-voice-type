@@ -172,6 +172,11 @@ _ASKERS: Dict[str, Callable[[], None]] = {
 TCC_SERVICES = {"input_monitoring": "ListenEvent", "accessibility": "Accessibility"}
 
 
+# должен совпадать с login_item.LABEL; сбрасываем записи только своего бандла,
+# чужие (например org.python.python при запуске из исходников) не трогаем
+APP_BUNDLE_ID = "com.justvoicetype.app"
+
+
 def _tcc_reset(service: str, bundle_id: str) -> None:
     subprocess.run(
         ["/usr/bin/tccutil", "reset", service, bundle_id],
@@ -191,8 +196,8 @@ def _clear_stale_entry(
     он не действует. Пока права нет, убираем старую запись, чтобы asker добавил
     свежую. Рабочее разрешение не трогаем; не бросает."""
     service = TCC_SERVICES.get(pid)
-    if not service or not bundle_id:
-        return  # из исходников право у терминала/python, а не у бандла
+    if not service or bundle_id != APP_BUNDLE_ID:
+        return  # из исходников право у терминала/python, а не у нашего бандла
     checks = {"input_monitoring": _listen_ok, "accessibility": _ax_ok} if checks is None else checks
     reset = _tcc_reset if reset is None else reset
     try:

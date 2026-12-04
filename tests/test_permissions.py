@@ -3,6 +3,7 @@ import subprocess
 import unittest
 from unittest import mock
 
+import login_item
 import permissions as P
 
 G, M, U = P.GRANTED, P.MISSING, P.UNKNOWN
@@ -202,6 +203,14 @@ class TestRequest(unittest.TestCase):
         self.request("accessibility", bundle_id=None, checks=self.missing_checks())
         self.assertEqual(self.resets, [])
         self.assertEqual(self.calls, ["ask", "pane"])
+
+    def test_foreign_bundle_id_is_never_reset(self):
+        self.request("accessibility", bundle_id="org.python.python", checks=self.missing_checks())
+        self.assertEqual(self.resets, [])
+        self.assertEqual(self.calls, ["ask", "pane"])
+
+    def test_app_bundle_id_matches_login_item_label(self):
+        self.assertEqual(P.APP_BUNDLE_ID, login_item.LABEL)
 
     def test_failing_check_is_unknown_so_no_reset(self):
         self.request("input_monitoring", checks={"input_monitoring": boom})

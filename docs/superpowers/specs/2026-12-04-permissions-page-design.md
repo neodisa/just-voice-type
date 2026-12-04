@@ -81,8 +81,9 @@ Each button calls `permissions.request(id)`:
   `tccutil reset Accessibility <bundle id>`, for the same stale-entry reason as
   above. Then `AXIsProcessTrustedWithOptions({prompt: True})` (adds the app to
   the list; first time a system dialog), then open the Accessibility page.
-  A granted permission is never reset, nor when the check fails or there is no
-  bundle id (running from source).
+  A granted permission is never reset, nor when the check fails; the reset runs
+  only for the app's own bundle id (`permissions.APP_BUNDLE_ID`), so not when
+  running from source or under another app's bundle such as Python.app.
 - `notifications`: open System Settings → Notifications → Voice Type (the
   app already asks once at startup, in `Notifier.start`).
 - `system_audio`: open the Screen & System Audio Recording page. The row text
