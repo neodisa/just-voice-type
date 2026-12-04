@@ -1426,7 +1426,8 @@ def run_app(args):
     # не хватает. Без хелпера окна настроек — как раньше: диалоги сразу.
     perm_start = permissions.check_all()
     perm_ctx = {"start": perm_start, "now": dict(perm_start), "checked_at": time.time(),
-                "launch_done": False, "auth_at": 0.0}
+                "launch_done": False, "launch_tries": 0, "launch_next": 0.0,
+                "auth_at": 0.0}
     _missing = permissions.missing_required(perm_start)
     if _missing:
         log(f"[!] missing permissions: {', '.join(_missing)}", err=True)
@@ -1826,9 +1827,11 @@ def run_app(args):
         return cache[key]
 
     def refresh_permissions(now, force=False):
-        """Перечитать статусы: каждый медленный тик, пока открыто окно
-        настроек, иначе раз в CLOSED_REFRESH_SEC (нужны только строке меню)."""
-        every = 0.0 if settings_bridge_obj.is_open() else permissions.CLOSED_REFRESH_SEC
+        """Перечитать статусы: пока открыто окно
+        настроек раз в OPEN_REFRESH_SEC, иначе раз в CLOSED_REFRESH_SEC
+        (нужны только строке меню)."""
+        every = (permissions.OPEN_REFRESH_SEC if settings_bridge_obj.is_open()
+                 else permissions.CLOSED_REFRESH_SEC)
         if not force and now - perm_ctx["checked_at"] < every:
             return
         perm_ctx["checked_at"] = now
@@ -1905,14 +1908,16 @@ def run_app(args):
     def open_settings(section=None):
         if settings_bridge_obj.is_open():
             settings_bridge_obj.open(section)
-            return
+            return True
         if not settings_bridge_obj.available():
             notify("Voice Type", i18n.t("notify.settings_missing"))
-            return
+            return False
         refresh_settings_caches()
         settings_ctx.update(ack=None, errors={}, last=None)
         if not settings_bridge_obj.open(section):
             notify("Voice Type", i18n.t("notify.settings_missing"))
+            return False
+        return True
 
     def _save_terms(new_terms):
         config.update(replacements=new_terms)
@@ -2326,21 +2331,29 @@ def run_app(args):
             if menu_dirty["value"]:
                 menu_dirty["value"] = False
                 self._build_menu()
-            # окно настроек: ответы хелпера и свежий снимок, если что-то
-            # поменялось (запись, скачивание модели, новый звонок…)
             # разрешения: свежие статусы; на первом тике — открыть страницу,
-            # если не хватает обязательного (один раз за запуск)
+            # если не хватает обязательного (один раз за запуск; если открыть
+            # не вышло — до 3 попыток с паузой 5 с, чтобы не сыпать тостами)
             try:
                 refresh_permissions(now)
-                if not perm_ctx["launch_done"]:
-                    perm_ctx["launch_done"] = True
-                    if permissions.should_open_at_launch(perm_ctx["now"]) and settings_bridge_obj.available():
-                        open_settings("permissions")
+                if not perm_ctx["launch_done"] and now >= perm_ctx["launch_next"]:
+                    if not (permissions.should_open_at_launch(perm_ctx["now"])
+                            and settings_bridge_obj.available()):
+                        perm_ctx["launch_done"] = True
+                    elif open_settings("permissions"):
+                        perm_ctx["launch_done"] = True
+                    else:
+                        perm_ctx["launch_tries"] += 1
+                        perm_ctx["launch_next"] = now + 5.0
+                        if perm_ctx["launch_tries"] >= 3:
+                            perm_ctx["launch_done"] = True
             except Exception as e:
                 key = f"{type(e).__name__}: {e}"
                 if key not in watchdog_errors:
                     watchdog_errors.add(key)
                     log(f"[!] permissions tick: {key}", err=True)
+            # окно настроек: ответы хелпера и свежий снимок, если что-то
+            # поменялось (запись, скачивание модели, новый звонок…)
             snap = self._snapshot(now)
             for msg in settings_bridge_obj.poll():
                 try:

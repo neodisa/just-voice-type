@@ -20,6 +20,7 @@ ORDER = REQUIRED + OPTIONAL
 RESTART_NEEDED = ("input_monitoring", "accessibility")
 # окно настроек закрыто — статусы нужны только строке меню
 CLOSED_REFRESH_SEC = 5.0
+OPEN_REFRESH_SEC = 1.0
 
 _PRIVACY = "x-apple.systempreferences:com.apple.preference.security?"
 _PANES = {

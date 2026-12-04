@@ -98,7 +98,7 @@ the current macOS; a wrong one falls back to the Privacy & Security root.
 
 Two groups, «Обязательные» and «Необязательные», each a list of rows:
 
-- status mark: ✓ granted, ✕ missing, · unknown;
+- status mark: ✓ granted, ✕ missing, – unknown;
 - title and the one-line hint;
 - a button on the right, hidden when granted: «Разрешить» for `missing`,
   «Открыть настройки» for `unknown` (`system_audio`, or a failed check).
@@ -125,7 +125,7 @@ missing.
 
 ## Live status
 
-- While the Settings window is open, statuses are re-read every timer tick
+- While the Settings window is open, statuses are re-read every second
   (the preflight calls are cheap) and pushed with the existing per-tick state
   push, so a switch turned on in System Settings shows ✓ within a second.
 - While it is closed, they are re-read every 5 s (for the menu line).
