@@ -2510,26 +2510,36 @@ def run_app(args):
                     t0 = time.time()
                     vocabulary["value"] = config.load()["vocabulary"]
                     vocab_prompt = ", ".join(vocabulary["value"]) or None
-                    text = tr.transcribe(
-                        audio,
-                        language=current_lang["value"],
-                        initial_prompt=vocab_prompt,
-                    )
-                    dt = time.time() - t0
-                    if text and is_hallucination(text):
-                        print(f"[·] ({dt:.1f}s) hallucination, skipping: {text!r}")
-                        text = ""
-                    if text:
-                        tag = "final" if final else "chunk"
-                        if mode == "call":
-                            # у звонка реплики двух дорожек приходят вперемешку —
-                            # храним с меткой времени и сортируем при финализации
-                            ts = float(job.get("ts") or 0.0)
-                            call_lines.setdefault(sid, []).append(calls.Phrase(ts, ts, None, text))
-                            side = job.get("side", "?")
-                            log(f"[·] ({dt:.1f}s) {tag} [{side} @{calls.format_timestamp(ts)}]: {text}")
-                            calls.append_chunk(job.get("path"), calls.format_line(ts, text))
-                        else:
+                    tag = "final" if final else "chunk"
+                    if mode == "call":
+                        # у звонка фразы двух дорожек приходят вперемешку —
+                        # храним их со временем и стороной; хронологию, эхо и
+                        # подписи разбирает calls.assemble при финализации
+                        labeled = bool(job.get("labeled"))
+                        side = job.get("side", "?")
+                        phrases = transcribe_call_chunk(
+                            tr, audio, float(job.get("ts") or 0.0), side, labeled,
+                            current_lang["value"], vocab_prompt,
+                        )
+                        dt = time.time() - t0
+                        labels = call_labels() if labeled else None
+                        lines = call_lines.setdefault(sid, [])
+                        for p in phrases:
+                            lines.append(p)
+                            line = calls.format_phrase(p, labels)
+                            log(f"[·] ({dt:.1f}s) {tag} [{side}]: {line}")
+                            calls.append_chunk(job.get("path"), line)
+                    else:
+                        text = tr.transcribe(
+                            audio,
+                            language=current_lang["value"],
+                            initial_prompt=vocab_prompt,
+                        )
+                        dt = time.time() - t0
+                        if text and is_hallucination(text):
+                            print(f"[·] ({dt:.1f}s) hallucination, skipping: {text!r}")
+                            text = ""
+                        if text:
                             session_parts.setdefault(sid, []).append(text)
                             log(f"[·] ({dt:.1f}s) {tag}: {text}")
 
@@ -2538,7 +2548,16 @@ def run_app(args):
 
                 # ── финализация сессии: склейка ─────────────────────────────
                 if mode == "call":
-                    full = calls.assemble(call_lines.pop(sid, []))
+                    # замены — по тексту фраз, а не по склеенной строке:
+                    # так они никогда не заденут подпись «Я» / «Собеседник»
+                    rules = config.load()["replacements"]
+                    phrases = [
+                        p._replace(text=apply_replacements(p.text, rules))
+                        for p in call_lines.pop(sid, [])
+                    ]
+                    full = calls.assemble(
+                        phrases, call_labels() if job.get("labeled") else None
+                    )
                 else:
                     parts = session_parts.pop(sid, [])
                     full = streaming.join_parts(parts)
@@ -2546,8 +2565,7 @@ def run_app(args):
                 if mode == "call":
                     # Звонки не проходят через Smart-полиш (не имеет смысла
                     # на получасовом транскрипте) — только детерминированные
-                    # замены, как и у диктовки.
-                    full = apply_replacements(full, config.load()["replacements"])
+                    # замены, уже применённые к фразам выше.
                     path = job.get("path")
                     if not full:
                         try:
@@ -2689,6 +2707,8 @@ def run_app(args):
     call_health_holder = {"recovery": None, "channels": None}
     call_session = {
         "id": 0, "active": False, "start_ts": 0.0, "path": None,
+        # авто-захват: дорожки раздельные → подписи «Я / Собеседник»
+        "labeled": False,
     }
     call_state = {"value": "idle"}  # idle | recording | transcribing
     # авто-стоп забытого звонка (страховка) — намного длиннее диктовочного,
@@ -2819,6 +2839,7 @@ def run_app(args):
                     call_session["active"] = True
                     call_session["start_ts"] = start_ts
                     call_session["path"] = path
+                    call_session["labeled"] = kind == "tap"
                     call_health_holder["recovery"] = call_health.RecoveryPolicy()
                     call_health_holder["channels"] = call_health.ChannelHealthMonitor()
                     call_state["value"] = "recording"
@@ -2880,6 +2901,7 @@ def run_app(args):
                     jobs.put({
                         "audio": audio, "sid": sid, "mode": "call", "final": False,
                         "path": path, "ts": ts, "side": side,
+                        "labeled": call_session["labeled"],
                     })
                 last = tails[-1] if tails else (None, 0.0, None)
                 jobs.put(
@@ -2892,6 +2914,7 @@ def run_app(args):
                         "duration_sec": duration_sec,
                         "ts": last[1],
                         "side": last[0] or "mic",
+                        "labeled": call_session["labeled"],
                     }
                 )
 
@@ -3046,6 +3069,7 @@ def run_app(args):
                             "path": call_session["path"],
                             "ts": ts,
                             "side": side,
+                            "labeled": call_session["labeled"],
                         }
                     )
 
