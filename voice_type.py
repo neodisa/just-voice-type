@@ -50,6 +50,7 @@ import model_cache
 import model_catalog
 import notifier
 import offer_prompt
+import permissions
 import polish
 import settings_bridge
 import settings_model
@@ -1419,14 +1420,19 @@ def run_app(args):
     if os.environ.get(mic_recovery.ENV_KEY):
         log(f"[recovery] relaunch history: {os.environ[mic_recovery.ENV_KEY]}")
 
-    # Запрашиваем доступ к Accessibility сразу — иначе хоткей молча не работает.
-    if not ensure_accessibility(prompt=True):
-        print(
-            "[!] No Accessibility permission. Enable Voice Type in "
-            "System Settings → Privacy & Security → Accessibility "
-            "and relaunch the app.",
-            file=sys.stderr,
-        )
+    # Разрешения: статусы при запуске (для «нужен перезапуск») и текущие.
+    # Системные диалоги больше не всплывают сами — их вызывают кнопки на
+    # странице «Разрешения», которая откроется на первом тике, если чего-то
+    # не хватает. Без хелпера окна настроек — как раньше: диалоги сразу.
+    perm_start = permissions.check_all()
+    perm_ctx = {"start": perm_start, "now": dict(perm_start), "checked_at": time.time(),
+                "launch_done": False}
+    _missing = permissions.missing_required(perm_start)
+    if _missing:
+        log(f"[!] missing permissions: {', '.join(_missing)}", err=True)
+    perm_prompts_at_start = settings_bridge.helper_path() is None
+    if perm_prompts_at_start:
+        ensure_accessibility(prompt=True)
 
     recorder = Recorder()
 
@@ -1819,6 +1825,16 @@ def run_app(args):
             cache[key] = settings_model.localized_language_name(code, ui)
         return cache[key]
 
+    def refresh_permissions(now, force=False):
+        """Перечитать статусы: каждый медленный тик, пока открыто окно
+        настроек, иначе раз в CLOSED_REFRESH_SEC (нужны только строке меню)."""
+        every = 0.0 if settings_bridge_obj.is_open() else permissions.CLOSED_REFRESH_SEC
+        if not force and now - perm_ctx["checked_at"] < every:
+            return
+        perm_ctx["checked_at"] = now
+        _notifier.refresh_auth()  # ответ придёт асинхронно, к следующему разу
+        perm_ctx["now"] = permissions.check_all(_notifier.auth_status)
+
     def settings_view(snap):
         model = current_model["value"] or ""
         progress = None
@@ -1848,6 +1864,8 @@ def run_app(args):
             smart_mode=smart_mode["value"],
             polish_cached=settings_ctx["polish_cached"],
             active_language=current_lang["value"],
+            permissions=dict(perm_ctx["now"]),
+            permissions_restart=permissions.needs_restart(perm_ctx["start"], perm_ctx["now"]),
             favorites=list(favorites["value"]),
             vocabulary=list(vocabulary["value"]),
             calls=list(calls_items["value"]),
@@ -1980,6 +1998,16 @@ def run_app(args):
                 subprocess.Popen(["open", "-R", config.config_path()])
             elif lid == "logs" and _logs_dir():
                 subprocess.Popen(["open", _logs_dir()])
+        elif name == "perm_request":
+            pid = a.get("id")
+            app_path = login_item.app_bundle_path()
+            bid = login_item.bundle_id(app_path) if app_path else None
+            permissions.request(pid, bundle_id=bid, log=log)
+            log(f"[perm] request: {pid}")
+            refresh_permissions(time.time(), force=True)
+        elif name == "perm_restart":
+            if not permissions.relaunch_now(log=log):
+                notify("Voice Type", i18n.t("notify.relaunch_failed"))
         else:
             log(f"[settings] unknown action: {name}")
         return {}
@@ -2070,11 +2098,19 @@ def run_app(args):
                 update_checker.state.get("state"),
             )
 
+        def _status_callback(self, snap):
+            """Строка статуса кликабельна, только когда зовёт на страницу
+            «Разрешения»; в остальных состояниях она — просто надпись."""
+            if menubar_icon.kind(snap) == "permissions":
+                return lambda _: open_settings("permissions")
+            return None
+
         def _make_status_item(self):
-            """Некликабельная строка статуса сверху меню."""
-            st = menubar_icon.status(self._snapshot(time.time()))
+            """Строка статуса сверху меню; кликабельна, когда не хватает разрешений."""
+            snap = self._snapshot(time.time())
+            st = menubar_icon.status(snap)
             item = rumps.MenuItem(st.text)
-            item.set_callback(None)
+            item.set_callback(self._status_callback(snap))
             self._view_mod.set_status_line(item._menuitem, st)
             self._status_item = item
             self._status_shown = st
@@ -2234,6 +2270,7 @@ def run_app(args):
                 hotkey=current_hotkey["value"],
                 stealth=call_stealth["value"],
                 peek=now < call_peek["until"],
+                perm_missing=bool(permissions.missing_required(perm_ctx["now"])),
             )
 
         def _on_tick(self, _):
@@ -2247,6 +2284,7 @@ def run_app(args):
             self._icon_view.update(nsitem, menubar_icon.frame(snap), st.text)
             if self._status_item is not None and st != self._status_shown:
                 self._view_mod.set_status_line(self._status_item._menuitem, st)
+                self._status_item.set_callback(self._status_callback(snap))
                 self._status_shown = st
 
         def _slow_tick(self, now):
@@ -2279,6 +2317,13 @@ def run_app(args):
                 self._build_menu()
             # окно настроек: ответы хелпера и свежий снимок, если что-то
             # поменялось (запись, скачивание модели, новый звонок…)
+            # разрешения: свежие статусы; на первом тике — открыть страницу,
+            # если не хватает обязательного (один раз за запуск)
+            refresh_permissions(now)
+            if not perm_ctx["launch_done"]:
+                perm_ctx["launch_done"] = True
+                if permissions.should_open_at_launch(perm_ctx["now"]) and settings_bridge_obj.available():
+                    open_settings("permissions")
             snap = self._snapshot(now)
             for msg in settings_bridge_obj.poll():
                 try:
@@ -3341,7 +3386,7 @@ def run_app(args):
 
             st = _AVF.AVCaptureDevice.authorizationStatusForMediaType_("soun")
             log(f"[mic] authorization status: {int(st)} (3=authorized)")
-            if int(st) != 3:
+            if int(st) != 3 and perm_prompts_at_start:
                 _AVF.AVCaptureDevice.requestAccessForMediaType_completionHandler_(
                     "soun", lambda g: log(f"[mic] access {'granted' if g else 'denied'}")
                 )
