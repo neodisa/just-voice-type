@@ -16,7 +16,7 @@ Hold Right Option and speak, or **double-tap** it for hands-free — your text i
 
 - 🎙 **Menubar icon** with live status — monochrome SF Symbols that follow the light/dark menu bar, live red level bars while recording, a red phone + timer during a call; fixed width, so neighbouring icons don't jump. The first menu line spells out the state (*Ready · hold right ⌥*, *Recording · 0:07*, *Downloading model…*).
 - 🧭 **Short menu, full settings window** — the menu keeps what you use while working: **Record call**, your **three latest calls** (click copies the transcript, hold ⌥ to open the file), **Copy last dictation**, **Dictation history**, **Add term…**, pause, **Settings… ⌘,**. Everything you set once lives in the [Settings window](#settings-window).
-- ⌨️ **Push-to-talk** on any system key — switch it in **Settings → General** (Right Option, Left Option, Fn, Cmd, Ctrl, Shift, F13–F19), applied instantly, no restart.
+- ⌨️ **Push-to-talk** on any system key or a mouse side button — switch it in **Settings → General** (Right Option, Left Option, Fn, Cmd, Ctrl, Shift, F13–F19, mouse **Back** / **Forward**), applied instantly, no restart. An assigned mouse button no longer navigates Back/Forward while Voice Type is on; pause the app and it works as usual.
 - 🙌 **Hands-free mode** — **double-tap** the hotkey and it keeps listening with the key released; **tap once** to stop. No need to hold the key through a long monologue. The menubar icon gets an ∞ badge while it's on. (Auto-stops after 5 min as a safety net.)
 - 🌊 **Streaming transcription** — while you're still talking, long dictations are transcribed in the background in ~20s chunks, sliced at pauses so words aren't cut. By the time you stop there's almost nothing left to wait for — no more minute-long "frozen" transcribe on long recordings, and no runaway Whisper repetition loops.
 - 🧠 **On-device ASR** — default `parakeet-tdt-0.6b-v3` (NVIDIA Parakeet via MLX): ~10× faster than Whisper, multilingual incl. RU/UK/EN, auto-detects language. Whisper `large-v3` is one click away in **Settings → Recognition** when you want maximum accuracy. Falls back to `faster-whisper` on CPU. Models warm up in the background at startup, so the first dictation is as fast as the rest.
@@ -259,6 +259,7 @@ python3 voice_type.py --engine faster --model large-v3                # CPU fast
 |---|---|
 | No menubar icon | Check Bartender/HiddenBar isn't hiding it. |
 | Icon shows but the hotkey is dead | Accessibility / Input Monitoring not granted. Fully restart Terminal after granting. |
+| Mouse button assigned but nothing happens | A mouse utility (Logi Options+, SteerMouse, BetterTouchTool…) may turn side buttons into keystrokes before macOS sees them — set them back to plain Back/Forward there. Accessibility must be granted, as for the keyboard key. |
 | Capsule doesn't show up | Tkinter wasn't built into your system Python. Install Python via Homebrew or python.org. |
 | No sounds | Check **Settings → General → Sounds** isn't *No sounds*. The styles play `sounds/<style>/*.wav` through `afplay`; *macOS system sounds* need Tink/Pop in `/System/Library/Sounds/`. |
 | Model takes forever to load | First run only (~3 GB). Use `medium` for speed. |
