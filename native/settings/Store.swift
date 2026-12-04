@@ -6,7 +6,7 @@ import AppKit
 import SwiftUI
 
 enum Section: String, CaseIterable, Identifiable {
-    case general, recognition, calls, terms, about
+    case general, recognition, calls, terms, permissions, about
     var id: String { rawValue }
 }
 

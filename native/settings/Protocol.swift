@@ -287,6 +287,21 @@ struct AboutData: Decodable, Equatable {
     let author: AuthorInfo
 }
 
+struct PermissionRow: Decodable, Equatable, Identifiable {
+    let id: String            // microphone | input_monitoring | accessibility | notifications | system_audio
+    let status: String        // granted | missing | unknown
+    let required: Bool
+    let primary: Bool
+    let button: String?       // allow | open | nil (granted)
+}
+
+struct PermissionsData: Decodable, Equatable {
+    let ready: Bool
+    let attention: Bool
+    let restart: Bool
+    let rows: [PermissionRow]
+}
+
 struct AppData: Decodable, Equatable {
     let version: String
     let status: StatusInfo
@@ -294,6 +309,7 @@ struct AppData: Decodable, Equatable {
     let recognition: RecognitionData
     let calls: CallsData
     let terms: TermsData
+    let permissions: PermissionsData?   // optional: an older Python sends none
     let about: AboutData
 }
 

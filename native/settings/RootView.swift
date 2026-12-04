@@ -82,6 +82,7 @@ private struct Sidebar: View {
             nav(.recognition, "nav.recognition")
             nav(.calls, "nav.calls")
             nav(.terms, "nav.terms", badge: termsBadge)
+            nav(.permissions, "nav.permissions", alert: store.snap?.data.permissions?.attention == true)
             Spacer(minLength: 8)
             nav(.about, "nav.about")
             if let status = store.snap?.data.status {
@@ -101,8 +102,8 @@ private struct Sidebar: View {
         return String(n)
     }
 
-    private func nav(_ sec: Section, _ key: String, badge: String? = nil) -> some View {
-        NavKey(label: store.s(key), badge: badge, selected: store.section == sec) {
+    private func nav(_ sec: Section, _ key: String, badge: String? = nil, alert: Bool = false) -> some View {
+        NavKey(label: store.s(key), badge: badge, selected: store.section == sec, alert: alert) {
             store.select(sec)
         }
     }
@@ -112,6 +113,7 @@ private struct NavKey: View {
     let label: String
     let badge: String?
     let selected: Bool
+    var alert = false
     let action: () -> Void
     @State private var hover = false
 
@@ -119,7 +121,7 @@ private struct NavKey: View {
         Button(action: action) {
             HStack(spacing: 10) {
                 Circle()
-                    .fill(selected ? T.accent : T.idleLED)
+                    .fill(selected ? T.accent : (alert ? T.warn : T.idleLED))
                     .frame(width: 6, height: 6)
                 Text(label)
                     .font(F.mono(12.5, 500))
@@ -231,6 +233,7 @@ private struct MainPane: View {
             case .recognition: RecognitionSection()
             case .calls: CallsSection()
             case .terms: TermsSection()
+            case .permissions: PermissionsSection()
             case .about: AboutSection()
             }
         }

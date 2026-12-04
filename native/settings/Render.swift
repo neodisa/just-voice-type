@@ -27,6 +27,7 @@ enum Renderer {
             Variant(name: "calls-expanded", section: .calls, callsExpanded: true),
             Variant(name: "terms", section: .terms),
             Variant(name: "about", section: .about),
+            Variant(name: "permissions", section: .permissions),
             Variant(name: "recognition-sheet", section: .recognition, sheet: true),
             Variant(name: "general-menu", section: .general, menu: "hotkey"),
             Variant(name: "terms-edit", section: .terms, editTerm: 1),
