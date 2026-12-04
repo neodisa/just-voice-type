@@ -36,12 +36,13 @@ Hold Right Option and speak, or **double-tap** it for hands-free — your text i
 
 ## Settings window
 
-**Settings… (⌘,)** opens a native SwiftUI window (dark, the *console* look) with five sections:
+**Settings… (⌘,)** opens a native SwiftUI window (dark, the *console* look) with six sections:
 
 - **General** — dictation key, *type as you speak*, text insertion, sounds, interface language (follows macOS, or pick Русский / English), open at login.
 - **Recognition** — model list with sizes and download/loading state, speech language, text processing mode, recognition hints.
 - **Calls** — recent calls with copy / open / search, call key, hidden recording, automatic capture or a manual device.
 - **Terms** — the `heard → written` table with search, inline editing and undo.
+- **Permissions** — each macOS permission with a live ✓/✕ and a button that opens the right System Settings page; opens by itself at launch while something required is missing.
 - **About** — version, update check against the latest GitHub release, links, author.
 
 <p align="center">
