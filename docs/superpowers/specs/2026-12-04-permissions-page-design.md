@@ -75,8 +75,8 @@ Each button calls `permissions.request(id)`:
 - `accessibility`: `AXIsProcessTrustedWithOptions({prompt: True})` (adds the
   app to the list; first time a system dialog), then open the Accessibility
   page.
-- `notifications`: if not determined, `requestAuthorization…`; otherwise open
-  System Settings → Notifications → Voice Type.
+- `notifications`: open System Settings → Notifications → Voice Type (the
+  app already asks once at startup, in `Notifier.start`).
 - `system_audio`: open the Screen & System Audio Recording page. The row text
   says that macOS asks on the first call recording; the button is there for a
   user who once pressed «Не разрешать».
@@ -102,8 +102,8 @@ Two groups, «Обязательные» and «Необязательные», e
 - title and the one-line hint;
 - a button on the right, hidden when granted: «Разрешить» for `missing`,
   «Открыть настройки» for `unknown` (`system_audio`, or a failed check).
-  The `system_audio` row instead of a status shows «macOS спросит при первой
-  записи звонка».
+  The `system_audio` hint reads «голос собеседника в звонках; macOS спросит
+  при первой записи звонка».
 - **Guidance:** the first missing required row (order: microphone, input
   monitoring, accessibility) gets the primary (accent) button; all other
   buttons are plain.
@@ -113,8 +113,10 @@ Two groups, «Обязательные» and «Необязательные», e
   at startup, so a permission granted later does not reach them. If
   `input_monitoring` or `accessibility` was not granted when the app started
   and is granted now, a notice with the button «Перезапустить Voice Type»
-  appears at the top of the page. It relaunches the app (`open -n -a <app>`
-  inside a bundle, the same command line otherwise) and exits. It does not go
+  appears at the top of the page. It starts a detached `/bin/sh` that waits
+  for this process to exit and then runs `open -a <app>` (inside a bundle) or
+  the same command line (otherwise), and exits. Waiting matters: the bundle
+  launcher quits at once while another copy is still running. It does not go
   through the crash-recovery restart budget of `mic_recovery`. For Input
   Monitoring macOS also offers its own «Закрыть и открыть снова».
 
@@ -160,14 +162,19 @@ their own status lines (they take priority).
     `needs_restart(at_start, now)`, `pane_url(id, bundle_id)`;
   - native, each call guarded: `check_all() -> dict[id, status]`,
     `request(id)`, `refresh_notifications()` (async, updates a cached value);
-  - `relaunch_now()` for the restart button.
+  - `restart_command(pid, app_path, argv)` (pure) and `relaunch_now()` for
+    the restart button.
+- `notifier.py`: `auth_status` and `refresh_auth()` (async
+  `getNotificationSettings`), read by `check_all`.
 - `menubar_icon.py`: `Snapshot.perm_missing`; `kind()` returns
   `"permissions"` when idle with a required permission missing; status text
   `status.permissions`, dot `error`.
 - `settings_model.py`: `View.permissions`, `View.permissions_restart`;
   `_permissions(v)` builds `data.permissions`:
-  `{"ready": bool, "restart": bool, "rows": [{"id", "status", "required",
-  "primary", "button"}]}` where `button` is `"allow"`, `"open"` or `null`.
+  `{"ready": bool, "attention": bool, "restart": bool, "rows": [{"id",
+  "status", "required", "primary", "button"}]}` where `button` is
+  `"allow"`, `"open"` or `null`, and `attention` (a required permission is
+  missing) drives the sidebar dot.
 - `voice_type.py`: statuses at startup and in the tick; the launch decision;
   the menu line action; settings actions `perm_request` `{id}` and
   `perm_restart`; startup prompts removed (with the fallback); the corrected
