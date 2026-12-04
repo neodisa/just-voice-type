@@ -1,6 +1,8 @@
 import os
 import tempfile
 import unittest
+import types
+import unittest.mock as um
 import wave
 
 import numpy as np
@@ -93,6 +95,95 @@ class TestTranscriberClassFor(unittest.TestCase):
             "mlx-community/Parakeet-TDT-0.6b-v3", "mlx")
         self.assertIs(cls, voice_type.ParakeetTranscriber)
 
+
+class TestTranscribePhrases(unittest.TestCase):
+    """Фразы со временем внутри куска — для подписей «Я / Собеседник»."""
+
+    def _parakeet(self, result):
+        tr = voice_type.ParakeetTranscriber.__new__(voice_type.ParakeetTranscriber)
+        tr._model = types.SimpleNamespace(
+            preprocessor_config=None,
+            generate=lambda mel: [result] if result is not None else [],
+        )
+        tr.language = None
+        tr.last_language = None
+        return tr
+
+    def test_parakeet_uses_sentences(self):
+        sent = lambda text, s, e: types.SimpleNamespace(text=text, start=s, end=e)
+        result = types.SimpleNamespace(
+            text="Привет. Как дела?",
+            sentences=[sent(" Привет.", 0.2, 0.9), sent(" Как дела?", 1.4, 2.3)],
+        )
+        tr = self._parakeet(result)
+        with um.patch("parakeet_mlx.audio.get_logmel", lambda a, cfg: a):
+            got = tr.transcribe_phrases(np.zeros(48000, dtype=np.float32), language="ru")
+        self.assertEqual(got, [(0.2, 0.9, "Привет."), (1.4, 2.3, "Как дела?")])
+        self.assertEqual(tr.last_language, "ru")
+
+    def test_parakeet_text_without_sentences_is_one_phrase(self):
+        tr = self._parakeet(types.SimpleNamespace(text=" Привет ", sentences=[]))
+        with um.patch("parakeet_mlx.audio.get_logmel", lambda a, cfg: a):
+            got = tr.transcribe_phrases(np.zeros(32000, dtype=np.float32))
+        self.assertEqual(got, [(0.0, 2.0, "Привет")])
+
+    def test_parakeet_nothing_heard(self):
+        tr = self._parakeet(None)
+        with um.patch("parakeet_mlx.audio.get_logmel", lambda a, cfg: a):
+            self.assertEqual(tr.transcribe_phrases(np.zeros(16000, dtype=np.float32)), [])
+
+    def _mlx(self, result, seen):
+        tr = voice_type.MLXTranscriber.__new__(voice_type.MLXTranscriber)
+
+        def fake(audio, **kw):
+            seen.update(kw)
+            return result
+
+        tr._transcribe = fake
+        tr.model = "m"
+        tr.language = None
+        tr.last_language = None
+        return tr
+
+    def test_mlx_whisper_uses_segments(self):
+        seen = {}
+        tr = self._mlx(
+            {
+                "text": " Привет. Пока.",
+                "language": "ru",
+                "segments": [
+                    {"start": 0.0, "end": 1.0, "text": " Привет."},
+                    {"start": 1.5, "end": 2.0, "text": " Пока."},
+                ],
+            },
+            seen,
+        )
+        got = tr.transcribe_phrases(np.zeros(32000, dtype=np.float32), initial_prompt="Figma")
+        self.assertEqual(got, [(0.0, 1.0, "Привет."), (1.5, 2.0, "Пока.")])
+        self.assertEqual(seen["initial_prompt"], "Figma")
+        self.assertFalse(seen["condition_on_previous_text"])
+        self.assertEqual(tr.last_language, "ru")
+
+    def test_mlx_whisper_transcribe_still_returns_text(self):
+        tr = self._mlx({"text": " Привет. ", "segments": []}, {})
+        self.assertEqual(tr.transcribe(np.zeros(16000, dtype=np.float32)), "Привет.")
+
+    def test_faster_whisper_uses_segments(self):
+        tr = voice_type.FasterWhisperTranscriber.__new__(voice_type.FasterWhisperTranscriber)
+        seg = lambda s, e, t: types.SimpleNamespace(start=s, end=e, text=t)
+        tr._model = types.SimpleNamespace(
+            transcribe=lambda audio, **kw: (
+                iter([seg(0.0, 1.0, " Привет."), seg(1.2, 2.0, " Пока.")]),
+                types.SimpleNamespace(language="ru"),
+            )
+        )
+        tr.language = None
+        tr.last_language = None
+        audio = np.zeros(32000, dtype=np.float32)
+        self.assertEqual(
+            tr.transcribe_phrases(audio), [(0.0, 1.0, "Привет."), (1.2, 2.0, "Пока.")]
+        )
+        self.assertEqual(tr.transcribe(audio), "Привет. Пока.")
 
 if __name__ == "__main__":
     unittest.main()

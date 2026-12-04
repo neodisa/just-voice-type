@@ -757,6 +757,19 @@ def trim_mlx_cache() -> None:
         print(f"[!] mlx clear_cache failed: {e}", file=sys.stderr)
 
 
+def _phrases_or_whole(phrases, text, audio) -> "list[tuple[float, float, str]]":
+    """Нормализовать фразы бэкенда в (start, end, text). Если таймингов нет,
+    а текст есть — одна фраза на весь кусок."""
+    out = []
+    for start, end, t in phrases:
+        clean = (t or "").strip()
+        if clean:
+            out.append((float(start), float(end), clean))
+    if not out and (text or "").strip():
+        out = [(0.0, len(audio) / float(SAMPLE_RATE), text.strip())]
+    return out
+
+
 class MLXTranscriber:
     def __init__(self, model: str, language: Optional[str]):
         try:
@@ -772,13 +785,8 @@ class MLXTranscriber:
         # чтобы LLM не переводила текст, когда выбран режим Auto
         self.last_language: Optional[str] = None
 
-    def transcribe(
-        self,
-        audio,
-        language: Optional[str] = None,
-        initial_prompt: Optional[str] = None,
-    ) -> str:
-        """audio: float32-моно 16кГц numpy-массив или путь к WAV-файлу."""
+    def _run(self, audio, language, initial_prompt):
+        """Один проход mlx_whisper → (result, audio-массив)."""
         # язык можно переопределить на каждый запрос
         lang = language if language is not None else self.language
         kwargs = dict(
@@ -800,7 +808,32 @@ class MLXTranscriber:
         if detected and not lang:
             print(f"[i] language detected: {detected}")
         self.last_language = lang or detected
+        return result, audio
+
+    def transcribe(
+        self,
+        audio,
+        language: Optional[str] = None,
+        initial_prompt: Optional[str] = None,
+    ) -> str:
+        """audio: float32-моно 16кГц numpy-массив или путь к WAV-файлу."""
+        result, _ = self._run(audio, language, initial_prompt)
         return (result.get("text") or "").strip()
+
+    def transcribe_phrases(
+        self,
+        audio,
+        language: Optional[str] = None,
+        initial_prompt: Optional[str] = None,
+    ) -> "list[tuple[float, float, str]]":
+        """Фразы куска (сегменты Whisper): (start, end, text) от начала audio."""
+        result, audio = self._run(audio, language, initial_prompt)
+        segments = result.get("segments") or []
+        return _phrases_or_whole(
+            [(s.get("start", 0.0), s.get("end", 0.0), s.get("text", "")) for s in segments],
+            result.get("text"),
+            audio,
+        )
 
     def warm_up(self) -> None:
         """Прогоняем 0.5с тишины через модель: mlx_whisper грузит веса лениво,
@@ -826,13 +859,7 @@ class FasterWhisperTranscriber:
         self.language = language
         self.last_language: Optional[str] = None
 
-    def transcribe(
-        self,
-        audio,
-        language: Optional[str] = None,
-        initial_prompt: Optional[str] = None,
-    ) -> str:
-        """audio: float32-моно 16кГц numpy-массив или путь к WAV-файлу."""
+    def _segments(self, audio, language, initial_prompt) -> list:
         lang = language if language is not None else self.language
         segments, info = self._model.transcribe(
             audio,
@@ -848,7 +875,30 @@ class FasterWhisperTranscriber:
         if info and not lang:
             print(f"[i] language detected: {info.language}")
         self.last_language = lang or (info.language if info else None)
+        return list(segments)
+
+    def transcribe(
+        self,
+        audio,
+        language: Optional[str] = None,
+        initial_prompt: Optional[str] = None,
+    ) -> str:
+        """audio: float32-моно 16кГц numpy-массив или путь к WAV-файлу."""
+        segments = self._segments(audio, language, initial_prompt)
         return " ".join(seg.text.strip() for seg in segments).strip()
+
+    def transcribe_phrases(
+        self,
+        audio,
+        language: Optional[str] = None,
+        initial_prompt: Optional[str] = None,
+    ) -> "list[tuple[float, float, str]]":
+        """Фразы куска (сегменты faster-whisper): (start, end, text)."""
+        if isinstance(audio, str):
+            audio = load_wav_16k(audio)
+        segments = self._segments(audio, language, initial_prompt)
+        text = " ".join(seg.text.strip() for seg in segments).strip()
+        return _phrases_or_whole([(s.start, s.end, s.text) for s in segments], text, audio)
 
     def warm_up(self) -> None:
         """Прогрев декодера на 0.5с тишины (веса уже загружены в __init__)."""
@@ -875,6 +925,15 @@ class ParakeetTranscriber:
         self.language = language
         self.last_language: Optional[str] = None
 
+    def _generate(self, audio):
+        """Полный проход модели. Подаём готовый log-mel в generate(), чтобы
+        не уходить в путь parakeet-mlx через ffmpeg."""
+        import mlx.core as mx  # type: ignore
+        from parakeet_mlx.audio import get_logmel  # type: ignore
+
+        mel = get_logmel(mx.array(audio), self._model.preprocessor_config)
+        return self._model.generate(mel)
+
     def transcribe(
         self,
         audio,
@@ -886,30 +945,39 @@ class ParakeetTranscriber:
         `language` and `initial_prompt` are accepted for interface parity.
         Parakeet auto-detects the language and supports no prompt biasing, so
         neither affects transcription; `language` is still recorded in
-        `last_language` as a best-effort hint for the polisher. We feed a
-        precomputed log-mel to `generate()` so we never hit parakeet-mlx's
-        ffmpeg-based file path.
+        `last_language` as a best-effort hint for the polisher.
         """
-        import mlx.core as mx  # type: ignore
-        from parakeet_mlx.audio import get_logmel  # type: ignore
-
         if isinstance(audio, str):
             audio = load_wav_16k(audio)
-        mel = get_logmel(mx.array(audio), self._model.preprocessor_config)
-        results = self._model.generate(mel)
+        results = self._generate(audio)
         text = (results[0].text if results else "") or ""
         # Parakeet returns no language code; best-effort for the polisher.
         self.last_language = language if language is not None else self.language
         return text.strip()
 
+    def transcribe_phrases(
+        self,
+        audio,
+        language: Optional[str] = None,
+        initial_prompt: Optional[str] = None,
+    ) -> "list[tuple[float, float, str]]":
+        """Фразы куска (предложения Parakeet): (start, end, text)."""
+        if isinstance(audio, str):
+            audio = load_wav_16k(audio)
+        results = self._generate(audio)
+        self.last_language = language if language is not None else self.language
+        if not results:
+            return []
+        res = results[0]
+        sentences = getattr(res, "sentences", None) or []
+        return _phrases_or_whole(
+            [(s.start, s.end, s.text) for s in sentences], res.text, audio
+        )
+
     def transcribe_words(self, audio):
         """Тот же полный проход, но слова со временем начала/конца — для
         печати по ходу речи (live_typing.LiveSession)."""
-        import mlx.core as mx  # type: ignore
-        from parakeet_mlx.audio import get_logmel  # type: ignore
-
-        mel = get_logmel(mx.array(audio), self._model.preprocessor_config)
-        results = self._model.generate(mel)
+        results = self._generate(audio)
         return live_typing.words_from_tokens(results[0].tokens if results else [], 0.0)
 
     def warm_up(self) -> None:
