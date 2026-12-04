@@ -2079,13 +2079,17 @@ def run_app(args):
                     ),
                     None,
                 ]
-            items += [self._make_status_item(), None, self._call_item()]
-            items += self._recent_calls_items()
             items += [
+                self._make_status_item(),
                 None,
                 self._copy_last_item(),
                 self._history_menu(),
                 self._add_term_item(),
+                None,
+                self._call_item(),
+            ]
+            items += self._recent_calls_items()
+            items += [
                 None,
                 rumps.MenuItem(
                     i18n.t("menu.pause") if enabled["value"] else i18n.t("menu.resume"),
