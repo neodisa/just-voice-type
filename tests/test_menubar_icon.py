@@ -148,3 +148,27 @@ class TestStatus(unittest.TestCase):
     def test_paused_and_dead(self):
         self.assertEqual(mi.status(Snapshot(enabled=False)).dot, "paused")
         self.assertEqual(mi.status(Snapshot(audio_dead=True)).dot, "error")
+
+
+class TestPermissionsStatus(unittest.TestCase):
+    def setUp(self):
+        i18n.set_language("ru")
+
+    def tearDown(self):
+        i18n.set_language("en")
+
+    def test_idle_with_missing_permission(self):
+        s = mi.Snapshot(perm_missing=True)
+        self.assertEqual(mi.kind(s), "permissions")
+        st = mi.status(s)
+        self.assertEqual((st.dot, st.text), ("error", "Нужны разрешения…"))
+
+    def test_activity_and_pause_win(self):
+        self.assertEqual(mi.kind(mi.Snapshot(perm_missing=True, state="recording")), "recording")
+        self.assertEqual(mi.kind(mi.Snapshot(perm_missing=True, call_state="recording")), "call_recording")
+        self.assertEqual(mi.kind(mi.Snapshot(perm_missing=True, model_loading=True)), "loading_model")
+        self.assertEqual(mi.kind(mi.Snapshot(perm_missing=True, enabled=False)), "paused")
+
+    def test_english(self):
+        i18n.set_language("en")
+        self.assertEqual(mi.status(mi.Snapshot(perm_missing=True)).text, "Permissions needed…")

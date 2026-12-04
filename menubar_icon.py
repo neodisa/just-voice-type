@@ -43,6 +43,7 @@ class Snapshot:
     hotkey: str = "right_option"
     stealth: bool = False  # скрытая запись: иконка не выдаёт звонок
     peek: bool = False  # на PEEK_SEC показать скрытый звонок
+    perm_missing: bool = False  # не хватает обязательного разрешения
 
 
 @dataclass(frozen=True)
@@ -97,6 +98,8 @@ def kind(s: Snapshot) -> str:
         return "loading_model" if s.model_cached else "downloading_model"
     if not s.enabled:
         return "paused"
+    if s.perm_missing:
+        return "permissions"
     return "ready"
 
 
@@ -132,6 +135,7 @@ def frame(s: Snapshot) -> Frame:
 _DOTS = {
     "ready": "ok",
     "paused": "paused",
+    "permissions": "error",
     "audio_dead": "error",
     "recording": "rec",
     "handsfree": "rec",
