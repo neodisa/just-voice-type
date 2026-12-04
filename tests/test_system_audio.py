@@ -402,11 +402,13 @@ class TestReanchorAfterRestart(unittest.TestCase):
             def start(self):
                 raise RuntimeError("no helper")
 
+        now = {"t": 100.0}
         cap = system_audio.CombinedCallCapture(
             system=_FakeSource([]), mic=None, system_factory=lambda: _Broken([])
         )
-        cap._clock = lambda: 100.0
+        cap._clock = lambda: now["t"]
         cap.start()
+        now["t"] = 110.0  # 10 s later: a wrong re-anchor would jump to 160000 samples
         self.assertFalse(cap.restart_stream())
         self.assertEqual(cap._consumed["system"], 0)
 

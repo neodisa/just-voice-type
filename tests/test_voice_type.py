@@ -313,6 +313,7 @@ class TestStreamTeardownAtExit(unittest.TestCase):
         self.assertTrue(voice_type._drain_stream_teardowns_at_exit(timeout=5.0))
         self.assertLess(time.time() - t0, 1.0)
 
+
 class _FakeCallTr:
     def __init__(self, phrases=None, text="", fail=False):
         self.phrases = phrases or []
