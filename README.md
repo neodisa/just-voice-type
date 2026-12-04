@@ -150,6 +150,8 @@ python3 scripts/build_dmg.py --ref v0.15.0        # → dist/Just Voice Type.app
 python3 scripts/smoke_test_bundle.py "dist/Just Voice Type.app"
 ```
 
+The app icon is `packaging/AppIcon.icns`, built from `packaging/AppIcon-source.webp` with `.venv/bin/python scripts/build_icon.py packaging/AppIcon-source.webp` (fits the logo into the macOS icon grid and runs `iconutil`).
+
 Needs the python.org Python 3.13 framework, this repo's `.venv` with `requirements.txt` installed, Xcode Command Line Tools and network access (mlx is re-fetched as its macOS 14 build). The bundle copies the framework and the venv's packages (minus torch and build tools), builds the settings window helper, relinks the framework to load from inside the bundle and signs everything ad-hoc. The smoke test runs the bundled interpreter with a clean environment, transcribes a synthetic phrase with Parakeet, runs the Qwen polisher and fails if any library is loaded from outside the bundle. It needs the models already in the HuggingFace cache.
 
 ## Install from source
