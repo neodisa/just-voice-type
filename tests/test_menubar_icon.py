@@ -169,6 +169,16 @@ class TestPermissionsStatus(unittest.TestCase):
         self.assertEqual(mi.kind(mi.Snapshot(perm_missing=True, model_loading=True)), "loading_model")
         self.assertEqual(mi.kind(mi.Snapshot(perm_missing=True, enabled=False)), "paused")
 
+    def test_dead_audio_transcribing_and_inserted_win(self):
+        for kw, kind in (({"audio_dead": True}, "audio_dead"),
+                         ({"state": "transcribing"}, "transcribing"),
+                         ({"inserted": True}, "inserted")):
+            self.assertEqual(mi.kind(mi.Snapshot(**kw)), kind)
+            self.assertEqual(mi.kind(mi.Snapshot(perm_missing=True, **kw)), kind)
+
+    def test_frame_for_permissions_is_the_normal_mic(self):
+        self.assertEqual(mi.frame(mi.Snapshot(perm_missing=True)).symbol, "mic")
+
     def test_english(self):
         i18n.set_language("en")
         self.assertEqual(mi.status(mi.Snapshot(perm_missing=True)).text, "Permissions needed…")

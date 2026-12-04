@@ -71,6 +71,11 @@ class TestStatus(Base):
         self.assertEqual(st["dot"], "rec")
         self.assertAlmostEqual(st["timer_since"], NOW - 60)
 
+    def test_missing_permissions_is_an_error_status(self):
+        snap = menubar_icon.Snapshot(now=NOW, perm_missing=True)
+        st = build(view(snapshot=snap))["data"]["status"]
+        self.assertEqual((st["dot"], st["text"]), ("error", "Нужны разрешения…"))
+
     def test_other_states_reuse_menu_text(self):
         snap = menubar_icon.Snapshot(now=NOW, enabled=False)
         self.assertEqual(build(view(snapshot=snap))["data"]["status"]["text"], "На паузе")

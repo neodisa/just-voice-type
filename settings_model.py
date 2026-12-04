@@ -32,7 +32,7 @@ KEY_GLYPHS = {
     "right_option": "⌥", "left_option": "⌥", "right_cmd": "⌘", "left_cmd": "⌘",
     "right_ctrl": "⌃", "right_shift": "⇧",
 }
-SECTIONS = ("general", "recognition", "calls", "terms", "about")
+SECTIONS = ("general", "recognition", "calls", "terms", "permissions", "about")
 LINK_IDS = ("github", "releases", "config", "logs", "call_setup", "update")
 AUTHOR = {"name": "Sergey Arkhipov", "github": "neodisa"}
 # плейсхолдеры, которые хелпер подставляет сам (зависят от его UI-состояния)
