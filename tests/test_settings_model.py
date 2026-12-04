@@ -4,6 +4,7 @@ import unittest
 import i18n
 import menubar_icon
 import model_catalog
+import permissions as P
 import settings_model as sm
 import sounds
 
@@ -443,3 +444,64 @@ class TestPreview(unittest.TestCase):
         self.assertEqual(sm.clean_preview("[1:02:03]   Yeah."), "Yeah.")
         self.assertEqual(sm.clean_preview("Без метки [00:10] внутри"), "Без метки [00:10] внутри")
         self.assertEqual(sm.clean_preview(None), "")
+
+
+def perms(**kw):
+    s = {p: P.GRANTED for p in P.ORDER}
+    s["system_audio"] = P.UNKNOWN
+    s.update(kw)
+    return s
+
+
+class TestPermissions(Base):
+    def block(self, **kw):
+        return build(view(**kw))["data"]["permissions"]
+
+    def test_rows_in_order_with_groups(self):
+        rows = self.block(permissions=perms())["rows"]
+        self.assertEqual([r["id"] for r in rows], list(P.ORDER))
+        self.assertEqual([r["required"] for r in rows], [True, True, True, False, False])
+
+    def test_buttons_follow_status(self):
+        rows = {r["id"]: r for r in self.block(permissions=perms(accessibility=P.MISSING))["rows"]}
+        self.assertIsNone(rows["microphone"]["button"])
+        self.assertEqual(rows["accessibility"]["button"], "allow")
+        self.assertEqual(rows["system_audio"]["button"], "open")
+
+    def test_only_the_first_missing_required_row_is_primary(self):
+        b = self.block(permissions=perms(input_monitoring=P.MISSING, accessibility=P.MISSING,
+                                         notifications=P.MISSING))
+        self.assertEqual([r["id"] for r in b["rows"] if r["primary"]], ["input_monitoring"])
+        self.assertTrue(b["attention"])
+        self.assertFalse(b["ready"])
+
+    def test_ready_when_all_required_granted(self):
+        b = self.block(permissions=perms(notifications=P.MISSING))
+        self.assertTrue(b["ready"])
+        self.assertFalse(b["attention"])
+        self.assertEqual([r for r in b["rows"] if r["primary"]], [])
+
+    def test_unknown_required_is_neither_ready_nor_attention(self):
+        b = self.block(permissions=perms(microphone=P.UNKNOWN))
+        self.assertFalse(b["ready"])
+        self.assertFalse(b["attention"])
+
+    def test_empty_statuses_are_unknown(self):
+        b = self.block()
+        self.assertEqual({r["status"] for r in b["rows"]}, {P.UNKNOWN})
+        self.assertEqual({r["button"] for r in b["rows"]}, {"open"})
+
+    def test_restart_flag(self):
+        self.assertTrue(self.block(permissions=perms(), permissions_restart=True)["restart"])
+        self.assertFalse(self.block(permissions=perms())["restart"])
+
+    def test_strings_for_the_page(self):
+        s = build(view())["strings"]
+        for pid in P.ORDER:
+            self.assertIn(f"perm.{pid}", s)
+            self.assertIn(f"perm.{pid}.hint", s)
+        for k in ("nav.permissions", "perm.title", "perm.lede", "perm.ready", "perm.allow",
+                  "perm.open", "perm.restart", "perm.restart.text", "perm.group.required",
+                  "perm.group.optional", "perm.status.granted", "perm.status.missing",
+                  "perm.status.unknown"):
+            self.assertIn(k, s)

@@ -10,6 +10,7 @@
   "nav.calls": "Звонки",
   "nav.terms": "Термины",
   "nav.about": "О программе",
+  "nav.permissions": "Разрешения",
   "general.lede": "Как вы диктуете и куда попадает текст.",
   "general.group.dictation": "Диктовка",
   "general.hotkey": "Клавиша",
@@ -113,7 +114,29 @@
   "about.copyright": "© 2026 Sergey Arkhipov · лицензия MIT",
   "common.undo": "Отменить",
   "common.esc": "Esc",
-  "about.update.available": "Доступна версия 0.15.0"
+  "about.update.available": "Доступна версия 0.15.0",
+  "perm.title": "Разрешения",
+  "perm.lede": "macOS спрашивает о каждом разрешении отдельно. Нажмите «Разрешить» и включите Voice Type в открывшемся окне — статус здесь обновится сам.",
+  "perm.ready": "Всё готово — можно диктовать",
+  "perm.group.required": "Обязательные",
+  "perm.group.optional": "Необязательные",
+  "perm.allow": "Разрешить",
+  "perm.open": "Открыть настройки",
+  "perm.restart": "Перезапустить Voice Type",
+  "perm.restart.text": "Разрешение включено. Перезапустите Voice Type, чтобы клавиша заработала.",
+  "perm.status.granted": "разрешено",
+  "perm.status.missing": "не разрешено",
+  "perm.status.unknown": "не проверить",
+  "perm.microphone": "Микрофон",
+  "perm.microphone.hint": "диктовка и звонки",
+  "perm.input_monitoring": "Мониторинг ввода",
+  "perm.input_monitoring.hint": "клавиша диктовки и звонка",
+  "perm.accessibility": "Универсальный доступ",
+  "perm.accessibility.hint": "вставка текста, кнопки мыши",
+  "perm.notifications": "Уведомления",
+  "perm.notifications.hint": "звонки, загрузка модели, ошибки",
+  "perm.system_audio": "Системный звук",
+  "perm.system_audio.hint": "голос собеседника в звонках; macOS спросит при первой записи звонка"
  },
  "errors": {},
  "data": {
@@ -948,6 +971,48 @@
     {
      "heard": "дейт пикер",
      "wanted": "дейтпикер"
+    }
+   ]
+  },
+  "permissions": {
+   "ready": false,
+   "attention": true,
+   "restart": false,
+   "rows": [
+    {
+     "id": "microphone",
+     "status": "granted",
+     "required": true,
+     "primary": false,
+     "button": null
+    },
+    {
+     "id": "input_monitoring",
+     "status": "missing",
+     "required": true,
+     "primary": true,
+     "button": "allow"
+    },
+    {
+     "id": "accessibility",
+     "status": "missing",
+     "required": true,
+     "primary": false,
+     "button": "allow"
+    },
+    {
+     "id": "notifications",
+     "status": "granted",
+     "required": false,
+     "primary": false,
+     "button": null
+    },
+    {
+     "id": "system_audio",
+     "status": "unknown",
+     "required": false,
+     "primary": false,
+     "button": "open"
     }
    ]
   },

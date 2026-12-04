@@ -19,6 +19,7 @@ import languages
 import menubar_icon
 import model_catalog
 import mouse_hotkey
+import permissions
 
 HOTKEYS = (
     "right_option", "left_option", "fn", "right_cmd", "left_cmd", "right_ctrl",
@@ -79,6 +80,8 @@ class View:
     terms: dict = field(default_factory=dict)  # replacements: услышано → как писать
     update: dict = field(default_factory=lambda: {"state": "idle"})
     logs_available: bool = True
+    permissions: dict = field(default_factory=dict)  # id → granted|missing|unknown
+    permissions_restart: bool = False  # хоткей-разрешение выдано после запуска
 
 
 # ── мелкие форматтеры ────────────────────────────────────────────────────
@@ -361,6 +364,33 @@ def _calls(v: View, exists: Callable[[str], bool]) -> dict:
     }
 
 
+def _permissions(v: View) -> dict:
+    st = v.permissions or {}
+    first = permissions.next_missing(st)
+    rows = []
+    for pid in permissions.ORDER:
+        status = st.get(pid, permissions.UNKNOWN)
+        if status == permissions.GRANTED:
+            button = None
+        elif status == permissions.MISSING:
+            button = "allow"
+        else:  # unknown: проверить нельзя — можно хотя бы открыть настройки
+            button = "open"
+        rows.append({
+            "id": pid,
+            "status": status,
+            "required": pid in permissions.REQUIRED,
+            "primary": pid == first,
+            "button": button,
+        })
+    return {
+        "ready": all(st.get(p) == permissions.GRANTED for p in permissions.REQUIRED),
+        "attention": bool(permissions.missing_required(st)),
+        "restart": bool(v.permissions_restart),
+        "rows": rows,
+    }
+
+
 def _about(v: View) -> dict:
     u = v.update or {}
     state = u.get("state", "idle")
@@ -450,6 +480,7 @@ def build(
             "recognition": _recognition(v, lang_name),
             "calls": _calls(v, exists),
             "terms": {"items": term_items(v.terms)},
+            "permissions": _permissions(v),
             "about": _about(v),
         },
     }
