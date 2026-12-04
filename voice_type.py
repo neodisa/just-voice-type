@@ -3220,7 +3220,7 @@ def run_app(args):
             "record": i18n.t("offer.record"),
             "dismiss": i18n.t("offer.dismiss"),
             "hint": i18n.t("offer.hint"),
-            "key": i18n.key_name(current_call_hotkey["value"]),
+            "key": i18n.key_cap(current_call_hotkey["value"]),
             # без bundle id программу не запомнить — кнопки нет
             "ignore": i18n.t("offer.ignore", app=name) if call_detect.ignorable(key) else None,
         }

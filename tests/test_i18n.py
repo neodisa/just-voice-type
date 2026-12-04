@@ -45,6 +45,20 @@ class TestTranslate(unittest.TestCase):
         i18n.set_language("en")
         self.assertEqual(i18n.key_name("mouse5"), "mouse Forward button")
 
+    def test_key_cap_short_mouse_labels(self):
+        i18n.set_language("ru")
+        self.assertEqual(i18n.key_cap("mouse4"), "мышь «Назад»")
+        self.assertEqual(i18n.key_cap("mouse5"), "мышь «Вперёд»")
+        i18n.set_language("en")
+        self.assertEqual(i18n.key_cap("mouse4"), "mouse Back")
+        self.assertEqual(i18n.key_cap("mouse5"), "mouse Forward")
+
+    def test_key_cap_falls_back_to_key_name(self):
+        for lang in ("ru", "en"):
+            i18n.set_language(lang)
+            for name in ("right_option", "f13", "weird_key"):
+                self.assertEqual(i18n.key_cap(name), i18n.key_name(name))
+
     def test_t_formats_in_current_language(self):
         i18n.set_language("ru")
         self.assertEqual(i18n.t("status.recording", time="0:07"), "Записываю · 0:07")

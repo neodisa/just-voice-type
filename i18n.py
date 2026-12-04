@@ -35,6 +35,9 @@ STRINGS: "dict[str, dict[str, str]]" = {
         # винительный падеж: «удерживайте …», «нажмите …»
         "key.mouse4": "кнопку мыши «Назад»",
         "key.mouse5": "кнопку мыши «Вперёд»",
+        # короткие подписи для плашки-клавиши (key cap), не для running text
+        "keycap.mouse4": "мышь «Назад»",
+        "keycap.mouse5": "мышь «Вперёд»",
         "key.right_cmd": "правый ⌘",
         "key.left_cmd": "левый ⌘",
         "key.right_ctrl": "правый ⌃",
@@ -286,6 +289,9 @@ STRINGS: "dict[str, dict[str, str]]" = {
         "key.fn": "Fn",
         "key.mouse4": "mouse Back button",
         "key.mouse5": "mouse Forward button",
+        # короткие подписи для плашки-клавиши (key cap), не для running text
+        "keycap.mouse4": "mouse Back",
+        "keycap.mouse5": "mouse Forward",
         "key.right_cmd": "right ⌘",
         "key.left_cmd": "left ⌘",
         "key.right_ctrl": "right ⌃",
@@ -567,3 +573,11 @@ def key_name(hotkey: str) -> str:
     if hotkey[:1] == "f" and hotkey[1:].isdigit():
         return hotkey.upper()
     return hotkey
+
+
+def key_cap(hotkey: str) -> str:
+    """Короткая подпись клавиши для плашки: mouse5 → «мышь «Вперёд»»."""
+    s = t(f"keycap.{hotkey}")
+    if s != f"keycap.{hotkey}":
+        return s
+    return key_name(hotkey)
