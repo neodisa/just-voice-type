@@ -180,7 +180,7 @@ APP_BUNDLE_ID = "com.justvoicetype.app"
 def _tcc_reset(service: str, bundle_id: str) -> None:
     subprocess.run(
         ["/usr/bin/tccutil", "reset", service, bundle_id],
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5, check=False,
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5, check=True,
     )
 
 

@@ -1,3 +1,5 @@
+import os
+import re
 import shlex
 import subprocess
 import unittest
@@ -137,7 +139,7 @@ class TestCheckAll(unittest.TestCase):
         self.assertTrue(set(s.values()) <= {G, M, U})
 
 
-def boom2(*a):
+def tccutil_missing(*a):
     raise OSError("tccutil gone")
 
 
@@ -209,6 +211,23 @@ class TestRequest(unittest.TestCase):
         self.assertEqual(self.resets, [])
         self.assertEqual(self.calls, ["ask", "pane"])
 
+    def test_nonzero_tccutil_exit_is_logged_as_a_failure_not_cleared(self):
+        def failed(service, bid):
+            raise subprocess.CalledProcessError(1, ["tccutil"])
+
+        self.request("accessibility", checks=self.missing_checks(), reset=failed)
+        self.assertEqual(self.calls, ["ask", "pane"])
+        self.assertTrue(any(l.startswith("[perm] reset accessibility") for l in self.logs))
+        self.assertFalse(any("cleared" in l for l in self.logs))
+
+    def test_app_bundle_id_matches_build_script(self):
+        # разбираем файл, не импортируем: скрипт сборки может иметь побочные эффекты
+        path = os.path.join(os.path.dirname(__file__), "..", "scripts", "build_dmg.py")
+        with open(path, encoding="utf-8") as f:
+            m = re.search(r'^BUNDLE_ID\s*=\s*"([^"]+)"', f.read(), re.M)
+        self.assertIsNotNone(m)
+        self.assertEqual(P.APP_BUNDLE_ID, m.group(1))
+
     def test_app_bundle_id_matches_login_item_label(self):
         self.assertEqual(P.APP_BUNDLE_ID, login_item.LABEL)
 
@@ -218,7 +237,7 @@ class TestRequest(unittest.TestCase):
         self.assertEqual(self.calls, ["ask", "pane"])
 
     def test_failing_reset_is_logged_and_the_flow_goes_on(self):
-        self.request("accessibility", checks=self.missing_checks(), reset=boom2)
+        self.request("accessibility", checks=self.missing_checks(), reset=tccutil_missing)
         self.assertEqual(self.calls, ["ask", "pane"])
         self.assertTrue(any(l.startswith("[perm]") and "reset" in l for l in self.logs))
 
@@ -233,7 +252,7 @@ class TestRequest(unittest.TestCase):
             _REAL_TCC_RESET("Accessibility", "com.example.app")
         run.assert_called_once_with(
             ["/usr/bin/tccutil", "reset", "Accessibility", "com.example.app"],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5, check=False)
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5, check=True)
 
     def test_optional_ones_open_their_pane(self):
         self.request("notifications")
